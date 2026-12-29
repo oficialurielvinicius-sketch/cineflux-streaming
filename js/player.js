@@ -1,0 +1,728 @@
+/**
+ * CINEFLUX — Full Custom Streaming Video Player Engine (Netflix × YouCine Hybrid)
+ * Supports real HD HTML5 video streams + seamless cinematic Canvas fallback when offline,
+ * live synced PT-BR/EN subtitles, Skip Intro, Audio/Quality/Speed menus, Episodes drawer,
+ * Next Episode countdown, keyboard shortcuts, and automatic watch-progress saving.
+ */
+window.CineFluxPlayer = (function () {
+  const dom = {};
+  let state = {
+    isOpen: false,
+    item: null,
+    seasonNum: 1,
+    episodeNum: 1,
+    isYoutubeMode: false,
+    isFallbackMode: false,
+    fallbackPlaying: false,
+    fallbackTime: 0,
+    fallbackDuration: 120,
+    fallbackRaf: null,
+    fallbackLastTs: 0,
+    fallbackImg: null,
+    audioLang: 'pt-BR',
+    subLang: 'pt-BR',
+    quality: '4K',
+    speed: 1,
+    idleTimer: null,
+    nextDismissed: false,
+    onProgressSave: null,
+    onClose: null
+  };
+
+  function cacheDom() {
+    dom.overlay = document.getElementById('video-player-overlay');
+    dom.stage = document.getElementById('player-stage');
+    dom.video = document.getElementById('player-video');
+    dom.canvas = document.getElementById('player-fallback-canvas');
+    dom.ytFrameWrap = document.getElementById('player-youtube-wrap');
+    dom.hudBottom = document.querySelector('.player-hud-bottom');
+    dom.subtitleBox = document.getElementById('player-subtitle-box');
+    dom.loader = document.getElementById('player-loader');
+    dom.feedback = document.getElementById('player-center-feedback');
+    dom.btnSkipIntro = document.getElementById('btn-skip-intro');
+    dom.nextCard = document.getElementById('player-next-card');
+    dom.nextEpTitle = document.getElementById('next-ep-title');
+    dom.btnPlayNextNow = document.getElementById('btn-play-next-now');
+    dom.btnCancelNext = document.getElementById('btn-cancel-next');
+
+    dom.btnBack = document.getElementById('btn-player-back');
+    dom.titleMain = document.getElementById('player-title-main');
+    dom.titleSub = document.getElementById('player-title-sub');
+    dom.qualityBadge = document.getElementById('player-quality-badge');
+    dom.audioBadge = document.getElementById('player-audio-badge');
+    dom.btnReport = document.getElementById('btn-player-report');
+
+    dom.progressWrap = document.getElementById('player-progress-wrap');
+    dom.hoverTime = document.getElementById('player-hover-time');
+    dom.progressBuffered = document.getElementById('player-progress-buffered');
+    dom.progressFill = document.getElementById('player-progress-fill');
+
+    dom.btnPlayPause = document.getElementById('btn-play-pause');
+    dom.iconPlay = document.getElementById('icon-play');
+    dom.iconPause = document.getElementById('icon-pause');
+    dom.btnRewind = document.getElementById('btn-rewind-10');
+    dom.btnForward = document.getElementById('btn-forward-10');
+    dom.btnMute = document.getElementById('btn-mute');
+    dom.iconVolOn = document.getElementById('icon-vol-on');
+    dom.iconVolOff = document.getElementById('icon-vol-off');
+    dom.volSlider = document.getElementById('player-volume-slider');
+    dom.timeCurrent = document.getElementById('player-time-current');
+    dom.timeTotal = document.getElementById('player-time-total');
+
+    dom.btnNextEp = document.getElementById('btn-player-next-ep');
+    dom.btnEpisodes = document.getElementById('btn-player-episodes');
+    dom.btnAudioMenu = document.getElementById('btn-player-audio');
+    dom.menuAudio = document.getElementById('menu-player-audio');
+    dom.btnQualityMenu = document.getElementById('btn-player-quality');
+    dom.menuQuality = document.getElementById('menu-player-quality');
+    dom.labelQuality = document.getElementById('label-current-quality');
+    dom.labelSpeed = document.getElementById('label-current-speed');
+    dom.btnFullscreen = document.getElementById('btn-fullscreen');
+
+    dom.epDrawer = document.getElementById('player-episodes-drawer');
+    dom.drawerTitle = document.getElementById('drawer-series-title');
+    dom.drawerList = document.getElementById('drawer-episodes-list');
+    dom.btnCloseEpDrawer = document.getElementById('btn-close-ep-drawer');
+  }
+
+  function formatTime(sec) {
+    if (!Number.isFinite(sec) || sec < 0) return '00:00';
+    const s = Math.floor(sec);
+    const hrs = Math.floor(s / 3600);
+    const mins = Math.floor((s % 3600) / 60);
+    const rem = s % 60;
+    const pad = (n) => String(n).padStart(2, '0');
+    return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(rem)}` : `${pad(mins)}:${pad(rem)}`;
+  }
+
+  function getCurrentTime() {
+    return state.isFallbackMode ? state.fallbackTime : (dom.video.currentTime || 0);
+  }
+
+  function getDuration() {
+    if (state.isFallbackMode) return state.fallbackDuration;
+    return Number.isFinite(dom.video.duration) && dom.video.duration > 0 ? dom.video.duration : 120;
+  }
+
+  function isPlaying() {
+    return state.isFallbackMode ? state.fallbackPlaying : !dom.video.paused;
+  }
+
+  function flashCenter(symbol) {
+    dom.feedback.textContent = symbol;
+    dom.feedback.classList.remove('flash');
+    void dom.feedback.offsetWidth;
+    dom.feedback.classList.add('flash');
+  }
+
+  function resetIdleTimer() {
+    dom.stage.classList.remove('controls-hidden');
+    clearTimeout(state.idleTimer);
+    if (isPlaying() && dom.menuAudio.hidden && dom.menuQuality.hidden && dom.epDrawer.hidden) {
+      state.idleTimer = setTimeout(() => {
+        if (state.isOpen && isPlaying()) {
+          dom.stage.classList.add('controls-hidden');
+        }
+      }, 3200);
+    }
+  }
+
+  function updatePlayIcons() {
+    const playing = isPlaying();
+    dom.iconPlay.hidden = playing;
+    dom.iconPause.hidden = !playing;
+  }
+
+  function updateSubtitle(currentTime) {
+    if (state.subLang === 'off' || !state.item) {
+      dom.subtitleBox.textContent = '';
+      return;
+    }
+    const cues = (state.item.subtitles && state.item.subtitles[state.subLang]) ||
+      (window.CINEFLUX_DATA.defaultSubtitles[state.subLang]) || [];
+    const match = cues.find((c) => currentTime >= c.start && currentTime <= c.end);
+    dom.subtitleBox.textContent = match ? match.text : '';
+  }
+
+  function getNextEpisode() {
+    if (!state.item || !state.item.seasons || !state.item.seasons.length) return null;
+    const season = state.item.seasons.find((s) => s.number === state.seasonNum) || state.item.seasons[0];
+    const nextInSeason = season.episodes.find((e) => e.number === state.episodeNum + 1);
+    if (nextInSeason) return { seasonNum: season.number, episode: nextInSeason };
+    const nextSeason = state.item.seasons.find((s) => s.number === season.number + 1);
+    if (nextSeason && nextSeason.episodes.length) {
+      return { seasonNum: nextSeason.number, episode: nextSeason.episodes[0] };
+    }
+    return null;
+  }
+
+  function updateTimelineUI() {
+    const cur = getCurrentTime();
+    const dur = getDuration();
+    const pct = dur > 0 ? Math.min(100, (cur / dur) * 100) : 0;
+
+    dom.progressFill.style.width = `${pct}%`;
+    dom.timeCurrent.textContent = formatTime(cur);
+    dom.timeTotal.textContent = formatTime(dur);
+
+    if (!state.isFallbackMode && dom.video.buffered && dom.video.buffered.length > 0 && dur > 0) {
+      const bufEnd = dom.video.buffered.end(dom.video.buffered.length - 1);
+      dom.progressBuffered.style.width = `${Math.min(100, (bufEnd / dur) * 100)}%`;
+    } else if (state.isFallbackMode) {
+      dom.progressBuffered.style.width = `${Math.min(100, pct + 18)}%`;
+    }
+
+    // Netflix-style "Pular Intro" window (between 4s and 20s)
+    dom.btnSkipIntro.hidden = !(cur >= 4 && cur <= 20);
+
+    // Live synchronized subtitles
+    updateSubtitle(cur);
+
+    // Next episode prompt near the end for series/animes
+    const next = getNextEpisode();
+    if (next && !state.nextDismissed && dur > 30 && cur >= dur - 14) {
+      dom.nextEpTitle.textContent = `T${next.seasonNum}:E${String(next.episode.number).padStart(2, '0')} — ${next.episode.title}`;
+      dom.nextCard.hidden = false;
+    } else {
+      dom.nextCard.hidden = true;
+    }
+  }
+
+  function persistProgress() {
+    if (!state.item || typeof state.onProgressSave !== 'function') return;
+    const cur = getCurrentTime();
+    const dur = getDuration();
+    if (dur <= 0) return;
+    const pct = Math.min(98, Math.max(4, Math.round((cur / dur) * 100)));
+    state.onProgressSave({
+      id: state.item.id,
+      time: cur,
+      duration: dur,
+      percent: pct,
+      seasonNum: state.seasonNum,
+      episodeNum: state.episodeNum,
+      updatedAt: Date.now()
+    });
+  }
+
+  /* ------------------------------------------------------------------
+     CINEMATIC CANVAS FALLBACK (Guarantees smooth playback even offline)
+     ------------------------------------------------------------------ */
+  function startFallbackEngine(resumeTime) {
+    state.isFallbackMode = true;
+    dom.video.hidden = true;
+    dom.canvas.hidden = false;
+    dom.loader.hidden = true;
+    state.fallbackDuration = 140;
+    state.fallbackTime = Math.min(resumeTime || 0, state.fallbackDuration - 5);
+    state.fallbackPlaying = true;
+    state.fallbackLastTs = performance.now();
+
+    const img = new Image();
+    img.src = state.item.backdrop || state.item.poster;
+    state.fallbackImg = img;
+
+    updatePlayIcons();
+    cancelAnimationFrame(state.fallbackRaf);
+    renderFallbackFrame(performance.now());
+  }
+
+  function renderFallbackFrame(ts) {
+    if (!state.isOpen || !state.isFallbackMode) return;
+    const dt = Math.min(0.1, (ts - state.fallbackLastTs) / 1000);
+    state.fallbackLastTs = ts;
+
+    if (state.fallbackPlaying) {
+      state.fallbackTime += dt * state.speed;
+      if (state.fallbackTime >= state.fallbackDuration) {
+        state.fallbackTime = state.fallbackDuration;
+        state.fallbackPlaying = false;
+        updatePlayIcons();
+      }
+    }
+
+    const canvas = dom.canvas;
+    const w = (canvas.width = window.innerWidth);
+    const h = (canvas.height = window.innerHeight);
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = '#05060a';
+    ctx.fillRect(0, 0, w, h);
+
+    // Slow theatrical Ken Burns camera drift on movie backdrop
+    if (state.fallbackImg && state.fallbackImg.complete && state.fallbackImg.naturalWidth > 0) {
+      const t = state.fallbackTime;
+      const zoom = 1.04 + Math.sin(t * 0.14) * 0.04;
+      const panX = Math.sin(t * 0.11) * 24;
+      const panY = Math.cos(t * 0.09) * 14;
+      const scale = Math.max(w / state.fallbackImg.naturalWidth, h / state.fallbackImg.naturalHeight) * zoom;
+      const dw = state.fallbackImg.naturalWidth * scale;
+      const dh = state.fallbackImg.naturalHeight * scale;
+      ctx.save();
+      ctx.globalAlpha = 0.72;
+      ctx.drawImage(state.fallbackImg, (w - dw) / 2 + panX, (h - dh) / 2 + panY, dw, dh);
+      ctx.restore();
+    }
+
+    // Subtle cinema letterbox + ambient color vignette
+    const grad = ctx.createRadialGradient(w / 2, h / 2, h * 0.18, w / 2, h / 2, Math.max(w, h) * 0.72);
+    grad.addColorStop(0, 'rgba(0,0,0,0.08)');
+    grad.addColorStop(1, 'rgba(4,5,10,0.84)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle cinema letterbox bars
+    const barH = Math.max(36, h * 0.065);
+    ctx.fillStyle = 'rgba(0,0,0,0.88)';
+    ctx.fillRect(0, 0, w, barH);
+    ctx.fillRect(0, h - barH, w, barH);
+
+    // Subtle preview tag ONLY when HUD is hidden so it never overlaps top title
+    if (dom.stage.classList.contains('controls-hidden')) {
+      ctx.save();
+      ctx.font = '600 11px "Outfit", sans-serif';
+      ctx.fillStyle = 'rgba(255,255,255,0.34)';
+      ctx.textAlign = 'center';
+      ctx.fillText('PRÉVIA CINEMATOGRÁFICA · ADICIONE UM LINK MP4 OU YOUTUBE NO ESTÚDIO', w / 2, h - barH / 2 + 4);
+      ctx.restore();
+    }
+
+    updateTimelineUI();
+    state.fallbackRaf = requestAnimationFrame(renderFallbackFrame);
+  }
+
+  function togglePlay() {
+    if (state.isFallbackMode) {
+      state.fallbackPlaying = !state.fallbackPlaying;
+      if (state.fallbackTime >= state.fallbackDuration) state.fallbackTime = 0;
+      state.fallbackLastTs = performance.now();
+      updatePlayIcons();
+      flashCenter(state.fallbackPlaying ? '▶' : '⏸');
+      resetIdleTimer();
+      return;
+    }
+
+    if (dom.video.paused) {
+      dom.video.play().catch(() => startFallbackEngine(getCurrentTime()));
+      flashCenter('▶');
+    } else {
+      dom.video.pause();
+      flashCenter('⏸');
+    }
+    updatePlayIcons();
+    resetIdleTimer();
+  }
+
+  function seekTo(seconds) {
+    const dur = getDuration();
+    const clamped = Math.max(0, Math.min(dur, seconds));
+    if (state.isFallbackMode) {
+      state.fallbackTime = clamped;
+    } else {
+      dom.video.currentTime = clamped;
+    }
+    updateTimelineUI();
+    persistProgress();
+  }
+
+  function seekRelative(delta) {
+    seekTo(getCurrentTime() + delta);
+    flashCenter(delta > 0 ? '+10s' : '-10s');
+    resetIdleTimer();
+  }
+
+  function renderEpisodesDrawer() {
+    if (!state.item || !state.item.seasons || !state.item.seasons.length) {
+      dom.btnEpisodes.hidden = true;
+      dom.btnNextEp.hidden = true;
+      return;
+    }
+    dom.btnEpisodes.hidden = false;
+    dom.btnNextEp.hidden = !getNextEpisode();
+    dom.drawerTitle.textContent = `${state.item.title} · Temp. ${state.seasonNum}`;
+
+    const season = state.item.seasons.find((s) => s.number === state.seasonNum) || state.item.seasons[0];
+    dom.drawerList.innerHTML = season.episodes.map((ep) => {
+      const active = ep.number === state.episodeNum;
+      return `
+        <button class="drawer-ep-btn ${active ? 'active' : ''}" data-ep-num="${ep.number}" type="button">
+          <div class="ep-head">
+            <span class="ep-title">E${String(ep.number).padStart(2, '0')} · ${ep.title}</span>
+            <span class="ep-dur">${ep.duration}</span>
+          </div>
+          <p class="ep-synopsis">${ep.synopsis}</p>
+        </button>
+      `;
+    }).join('');
+  }
+
+  function closePopovers() {
+    dom.menuAudio.hidden = true;
+    dom.menuQuality.hidden = true;
+  }
+
+  function applyPreferencesUI() {
+    const audioLabels = { 'pt-BR': 'DUB PT-BR', 'en-US': 'ORIG EN', 'es-ES': 'ESP' };
+    dom.audioBadge.textContent = audioLabels[state.audioLang] || 'DUB PT-BR';
+    dom.qualityBadge.textContent = state.quality === '4K' ? '4K UHD' : state.quality;
+    dom.labelQuality.textContent = state.quality;
+    dom.labelSpeed.textContent = `${state.speed}x`;
+
+    dom.menuAudio.querySelectorAll('[data-audio]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.audio === state.audioLang);
+    });
+    dom.menuAudio.querySelectorAll('[data-sub]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.sub === state.subLang);
+    });
+    dom.menuQuality.querySelectorAll('[data-quality]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.quality === state.quality);
+    });
+    dom.menuQuality.querySelectorAll('[data-speed]').forEach((b) => {
+      b.classList.toggle('active', Number(b.dataset.speed) === state.speed);
+    });
+  }
+
+  function extractYoutubeId(url) {
+    if (!url) return null;
+    const match = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+    return match ? match[1] : null;
+  }
+
+  function open(item, options = {}) {
+    if (!dom.overlay) cacheDom();
+    state.item = item;
+    state.seasonNum = options.seasonNum || 1;
+    state.episodeNum = options.episodeNum || 1;
+    state.audioLang = options.audioLang || state.audioLang;
+    state.subLang = options.subLang || state.subLang;
+    state.quality = options.quality || state.quality;
+    state.nextDismissed = false;
+    state.isOpen = true;
+    state.isFallbackMode = false;
+    state.isYoutubeMode = false;
+
+    const episode = item.seasons
+      ? (item.seasons.find((s) => s.number === state.seasonNum) || item.seasons[0]).episodes.find((e) => e.number === state.episodeNum)
+      : null;
+
+    dom.titleMain.textContent = item.title;
+    dom.titleSub.textContent = episode
+      ? `Temporada ${state.seasonNum} · Episódio ${episode.number}: ${episode.title}`
+      : `${item.year} · ${item.durationLabel} · ${item.genres.join(' · ')}`;
+
+    applyPreferencesUI();
+    renderEpisodesDrawer();
+    closePopovers();
+    dom.epDrawer.hidden = true;
+    dom.nextCard.hidden = true;
+    dom.btnSkipIntro.hidden = true;
+    dom.subtitleBox.textContent = '';
+
+    dom.overlay.hidden = false;
+    document.body.classList.add('no-scroll');
+
+    const streamUrl = (episode && episode.videoUrl) || item.videoUrl;
+    const ytId = extractYoutubeId(streamUrl);
+
+    if (ytId && dom.ytFrameWrap) {
+      state.isYoutubeMode = true;
+      dom.video.pause();
+      dom.video.hidden = true;
+      dom.canvas.hidden = true;
+      dom.loader.hidden = true;
+      dom.hudBottom.hidden = true;
+      dom.ytFrameWrap.hidden = false;
+      dom.ytFrameWrap.innerHTML = `<iframe src="https://www.youtube.com/embed/${ytId}?autoplay=1&rel=0&modestbranding=1" title="${item.title}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
+      dom.stage.classList.remove('controls-hidden');
+      return;
+    }
+
+    if (dom.ytFrameWrap) {
+      dom.ytFrameWrap.hidden = true;
+      dom.ytFrameWrap.innerHTML = '';
+    }
+    dom.hudBottom.hidden = false;
+
+    // Load video stream with smart fallback timer
+    dom.canvas.hidden = true;
+    dom.video.hidden = false;
+    dom.loader.hidden = false;
+
+    dom.video.src = streamUrl;
+    dom.video.playbackRate = state.speed;
+    dom.video.volume = parseFloat(dom.volSlider.value) || 0.85;
+
+    const startTime = options.startTime || 0;
+    let settled = false;
+
+    const fallbackTimeout = setTimeout(() => {
+      if (!settled && state.isOpen) {
+        settled = true;
+        startFallbackEngine(startTime);
+      }
+    }, 5500);
+
+    dom.video.onloadedmetadata = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(fallbackTimeout);
+      dom.loader.hidden = true;
+      if (startTime > 2 && startTime < (dom.video.duration || 120) - 8) {
+        dom.video.currentTime = startTime;
+      }
+      dom.video.play().then(() => {
+        updatePlayIcons();
+        resetIdleTimer();
+      }).catch(() => {
+        startFallbackEngine(startTime);
+      });
+    };
+
+    dom.video.onerror = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(fallbackTimeout);
+      startFallbackEngine(startTime);
+    };
+
+    dom.video.load();
+    resetIdleTimer();
+  }
+
+  function close() {
+    if (!state.isOpen) return;
+    if (!state.isYoutubeMode) persistProgress();
+    state.isOpen = false;
+    state.isYoutubeMode = false;
+    state.fallbackPlaying = false;
+    cancelAnimationFrame(state.fallbackRaf);
+    clearTimeout(state.idleTimer);
+
+    if (dom.ytFrameWrap) {
+      dom.ytFrameWrap.innerHTML = '';
+      dom.ytFrameWrap.hidden = true;
+    }
+    if (dom.hudBottom) dom.hudBottom.hidden = false;
+
+    dom.video.pause();
+    dom.video.removeAttribute('src');
+    dom.video.load();
+
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
+
+    dom.overlay.hidden = true;
+    document.body.classList.remove('no-scroll');
+    if (typeof state.onClose === 'function') state.onClose();
+  }
+
+  function init(callbacks = {}) {
+    cacheDom();
+    state.onProgressSave = callbacks.onProgressSave;
+    state.onClose = callbacks.onClose;
+
+    dom.btnBack.addEventListener('click', close);
+    dom.btnReport?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (state.item && window.CineFluxFeatures) {
+        if (!state.isFallbackMode && !state.isYoutubeMode) dom.video.pause();
+        window.CineFluxFeatures.openReportModal(state.item);
+      }
+    });
+    dom.btnPlayPause.addEventListener('click', togglePlay);
+    dom.btnRewind.addEventListener('click', () => seekRelative(-10));
+    dom.btnForward.addEventListener('click', () => seekRelative(10));
+
+    // Click on video/canvas stage to toggle play
+    const onStageClick = (e) => {
+      if (e.target === dom.video || e.target === dom.canvas) {
+        closePopovers();
+        dom.epDrawer.hidden = true;
+        togglePlay();
+      }
+    };
+    dom.stage.addEventListener('click', onStageClick);
+    dom.stage.addEventListener('mousemove', resetIdleTimer);
+
+    // Video events
+    dom.video.addEventListener('timeupdate', () => {
+      updateTimelineUI();
+      if (Math.floor(dom.video.currentTime) % 5 === 0) persistProgress();
+    });
+    dom.video.addEventListener('play', updatePlayIcons);
+    dom.video.addEventListener('pause', () => {
+      updatePlayIcons();
+      persistProgress();
+      resetIdleTimer();
+    });
+    dom.video.addEventListener('waiting', () => { dom.loader.hidden = false; });
+    dom.video.addEventListener('playing', () => { dom.loader.hidden = true; });
+    dom.video.addEventListener('ended', () => {
+      const next = getNextEpisode();
+      if (next) {
+        open(state.item, { seasonNum: next.seasonNum, episodeNum: next.episode.number });
+      }
+    });
+
+    // Skip Intro
+    dom.btnSkipIntro.addEventListener('click', () => {
+      seekTo(22);
+      dom.btnSkipIntro.hidden = true;
+      flashCenter('⏭');
+    });
+
+    // Next Episode buttons
+    const playNext = () => {
+      const next = getNextEpisode();
+      if (next) {
+        persistProgress();
+        open(state.item, { seasonNum: next.seasonNum, episodeNum: next.episode.number });
+      }
+    };
+    dom.btnPlayNextNow.addEventListener('click', playNext);
+    dom.btnNextEp.addEventListener('click', playNext);
+    dom.btnCancelNext.addEventListener('click', () => {
+      state.nextDismissed = true;
+      dom.nextCard.hidden = true;
+    });
+
+    // Timeline scrubbing + hover preview
+    let dragging = false;
+    const calcTimeFromClientX = (clientX) => {
+      const rect = dom.progressWrap.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      return { ratio, sec: ratio * getDuration() };
+    };
+
+    dom.progressWrap.addEventListener('mousemove', (e) => {
+      const { ratio, sec } = calcTimeFromClientX(e.clientX);
+      dom.hoverTime.hidden = false;
+      dom.hoverTime.style.left = `${ratio * 100}%`;
+      dom.hoverTime.textContent = formatTime(sec);
+      if (dragging) seekTo(sec);
+    });
+    dom.progressWrap.addEventListener('mouseleave', () => {
+      dom.hoverTime.hidden = true;
+    });
+    dom.progressWrap.addEventListener('mousedown', (e) => {
+      dragging = true;
+      const { sec } = calcTimeFromClientX(e.clientX);
+      seekTo(sec);
+    });
+    window.addEventListener('mouseup', () => { dragging = false; });
+
+    // Volume & Mute
+    const syncMuteUI = () => {
+      const muted = dom.video.muted || dom.video.volume === 0;
+      dom.iconVolOn.hidden = muted;
+      dom.iconVolOff.hidden = !muted;
+    };
+    dom.btnMute.addEventListener('click', () => {
+      dom.video.muted = !dom.video.muted;
+      syncMuteUI();
+    });
+    dom.volSlider.addEventListener('input', () => {
+      const v = parseFloat(dom.volSlider.value);
+      dom.video.volume = v;
+      dom.video.muted = v === 0;
+      syncMuteUI();
+    });
+
+    // Audio & Subtitles popover
+    dom.btnAudioMenu.addEventListener('click', (e) => {
+      e.stopPropagation();
+      dom.menuQuality.hidden = true;
+      dom.menuAudio.hidden = !dom.menuAudio.hidden;
+    });
+    dom.menuAudio.addEventListener('click', (e) => {
+      const audioBtn = e.target.closest('[data-audio]');
+      const subBtn = e.target.closest('[data-sub]');
+      if (audioBtn) {
+        state.audioLang = audioBtn.dataset.audio;
+        applyPreferencesUI();
+        if (window.CineFluxToast) window.CineFluxToast(`Áudio alterado para ${audioBtn.textContent}`);
+      }
+      if (subBtn) {
+        state.subLang = subBtn.dataset.sub;
+        applyPreferencesUI();
+        updateSubtitle(getCurrentTime());
+        if (window.CineFluxToast) window.CineFluxToast(`Legendas: ${subBtn.textContent}`);
+      }
+    });
+
+    // Quality & Speed popover
+    dom.btnQualityMenu.addEventListener('click', (e) => {
+      e.stopPropagation();
+      dom.menuAudio.hidden = true;
+      dom.menuQuality.hidden = !dom.menuQuality.hidden;
+    });
+    dom.menuQuality.addEventListener('click', (e) => {
+      const qBtn = e.target.closest('[data-quality]');
+      const sBtn = e.target.closest('[data-speed]');
+      if (qBtn) {
+        state.quality = qBtn.dataset.quality;
+        applyPreferencesUI();
+        if (window.CineFluxToast) window.CineFluxToast(`Qualidade definida para ${qBtn.textContent}`);
+      }
+      if (sBtn) {
+        state.speed = parseFloat(sBtn.dataset.speed);
+        dom.video.playbackRate = state.speed;
+        applyPreferencesUI();
+        if (window.CineFluxToast) window.CineFluxToast(`Velocidade: ${state.speed}x`);
+      }
+    });
+
+    // Episodes Drawer
+    dom.btnEpisodes.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closePopovers();
+      dom.epDrawer.hidden = !dom.epDrawer.hidden;
+    });
+    dom.btnCloseEpDrawer.addEventListener('click', () => { dom.epDrawer.hidden = true; });
+    dom.drawerList.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-ep-num]');
+      if (!btn) return;
+      const epNum = parseInt(btn.dataset.epNum, 10);
+      open(state.item, { seasonNum: state.seasonNum, episodeNum: epNum });
+    });
+
+    // Fullscreen
+    dom.btnFullscreen.addEventListener('click', () => {
+      if (!document.fullscreenElement) {
+        dom.stage.requestFullscreen?.().catch(() => {});
+      } else {
+        document.exitFullscreen?.().catch(() => {});
+      }
+    });
+
+    // Keyboard shortcuts while player is active
+    document.addEventListener('keydown', (e) => {
+      if (!state.isOpen) return;
+      if (e.key === 'Escape') {
+        close();
+        return;
+      }
+      if (state.isYoutubeMode) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.code === 'ArrowRight') {
+        e.preventDefault();
+        seekRelative(10);
+      } else if (e.code === 'ArrowLeft') {
+        e.preventDefault();
+        seekRelative(-10);
+      } else if (e.key === 'm' || e.key === 'M') {
+        dom.video.muted = !dom.video.muted;
+        syncMuteUI();
+      } else if (e.key === 'f' || e.key === 'F') {
+        dom.btnFullscreen.click();
+      } else if (e.key === 'Escape') {
+        close();
+      }
+    });
+  }
+
+  return { init, open, close, isOpen: () => state.isOpen };
+})();

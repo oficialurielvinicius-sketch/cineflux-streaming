@@ -1,0 +1,272 @@
+/**
+ * CINEFLUX — Real-Time Bidirectional Sync Client (PC Site ↔ Mobile App)
+ * Transparently syncs shared platform data through /api/sync and /api/events (SSE).
+ * Posting/deleting a movie, commenting, creating accounts/profiles, updating PIX,
+ * or changing Admin settings on Mobile instantly reflects on PC (and vice versa)
+ * WITHOUT resetting the other device's active page/tab!
+ */
+(function () {
+  const IS_VIRTUAL_OFFLINE = window.location.hostname === 'cineflux.local';
+  const IS_HTTP = !IS_VIRTUAL_OFFLINE && (window.location.protocol === 'http:' || window.location.protocol === 'https:');
+  const CLIENT_ID = `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+
+  const SYNC_KEYS = new Set([
+    'cineflux_custom_titles_v1',
+    'cineflux_accounts_v1',
+    'cineflux_comments_v1',
+    'cineflux_reports_v1',
+    'cineflux_admin_config_v1',
+    'cineflux_admin_vault_v1',
+    'cineflux_admin_audit_v1',
+    'cineflux_billing_v1',
+    'cineflux_parental_v1',
+    'cineflux_devices_v1',
+    'cineflux_referral_v1',
+    'cineflux_state_v1'
+  ]);
+
+  const KEY_LABELS = {
+    cineflux_custom_titles_v1: 'Catálogo de filmes atualizado',
+    cineflux_accounts_v1: 'Contas sincronizadas',
+    cineflux_comments_v1: 'Novos comentários sincronizados',
+    cineflux_reports_v1: 'Relatos atualizados',
+    cineflux_admin_config_v1: 'Alteração do Administrador aplicada',
+    cineflux_admin_vault_v1: 'Cofre Admin sincronizado',
+    cineflux_billing_v1: 'Assinatura / PIX atualizado',
+    cineflux_parental_v1: 'Controle Parental atualizado',
+    cineflux_state_v1: 'Perfis e Minha Lista sincronizados'
+  };
+
+  let isApplyingRemote = false;
+  let connectedClients = 1;
+  let isOnline = false;
+  let eventSource = null;
+  let networkInfo = null;
+  const pushTimers = {};
+
+  // Preserve original Storage.prototype.setItem
+  const rawSetItem = Storage.prototype.setItem;
+
+  // Smart merge for cineflux_state_v1 so device A's activeView never hijacks device B's current page!
+  function mergeSharedAppState(remoteRawStr) {
+    try {
+      const remoteObj = JSON.parse(remoteRawStr || '{}');
+      const localObj = JSON.parse(localStorage.getItem('cineflux_state_v1') || '{}');
+      const merged = {
+        ...remoteObj,
+        activeView: localObj.activeView || remoteObj.activeView || 'inicio',
+        activeRankTab: localObj.activeRankTab || remoteObj.activeRankTab || 'all',
+        browseFilters: localObj.browseFilters || remoteObj.browseFilters,
+        activeProfileId: localObj.activeProfileId || remoteObj.activeProfileId
+      };
+      return JSON.stringify(merged);
+    } catch {
+      return remoteRawStr;
+    }
+  }
+
+  function stripDeviceLocalFields(key, valStr) {
+    if (key !== 'cineflux_state_v1') return valStr;
+    try {
+      const obj = JSON.parse(valStr || '{}');
+      const copy = { ...obj };
+      delete copy.activeView;
+      delete copy.activeRankTab;
+      delete copy.browseFilters;
+      return JSON.stringify(copy);
+    } catch {
+      return valStr;
+    }
+  }
+
+  function pushKeyToServer(key, rawValue) {
+    if (!IS_HTTP || !SYNC_KEYS.has(key)) return;
+    clearTimeout(pushTimers[key]);
+    pushTimers[key] = setTimeout(() => {
+      const sanitized = stripDeviceLocalFields(key, String(rawValue));
+      fetch('/api/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          clientId: CLIENT_ID,
+          key,
+          value: sanitized,
+          label: KEY_LABELS[key] || 'Dados sincronizados'
+        })
+      }).then((r) => r.ok ? r.json() : null).then((res) => {
+        if (res && typeof res.connectedClients === 'number') {
+          connectedClients = res.connectedClients;
+          updateSyncIndicators();
+        }
+      }).catch(() => {});
+    }, 90);
+  }
+
+  // Intercept localStorage writes transparently
+  Storage.prototype.setItem = function (key, value) {
+    rawSetItem.call(this, key, value);
+    if (this === window.localStorage && !isApplyingRemote && SYNC_KEYS.has(key)) {
+      pushKeyToServer(key, value);
+    }
+  };
+
+  function applyRemoteKey(key, value, notify = true, label = '', forceNotify = false) {
+    if (!SYNC_KEYS.has(key) || value === undefined || value === null) return;
+    const finalStr = key === 'cineflux_state_v1' ? mergeSharedAppState(String(value)) : String(value);
+    const prevStr = localStorage.getItem(key);
+
+    if (prevStr !== finalStr) {
+      isApplyingRemote = true;
+      try {
+        rawSetItem.call(window.localStorage, key, finalStr);
+      } finally {
+        isApplyingRemote = false;
+      }
+    } else if (!forceNotify) {
+      return;
+    }
+
+    if (notify) {
+      window.dispatchEvent(new CustomEvent('cineflux:remote-sync', {
+        detail: { key, label: label || KEY_LABELS[key] || 'Plataforma sincronizada' }
+      }));
+    }
+  }
+
+  function updateSyncIndicators() {
+    document.querySelectorAll('[data-sync-indicator]').forEach((el) => {
+      el.classList.toggle('is-online', isOnline);
+      el.classList.toggle('is-offline', !isOnline);
+      const countText = connectedClients > 1 ? ` · ${connectedClients} conectados` : '';
+      el.textContent = isOnline ? `● Sincronizado${countText}` : '● Modo Local';
+    });
+    const modalCount = document.getElementById('mobile-connect-clients');
+    if (modalCount) {
+      modalCount.textContent = isOnline
+        ? `🟢 ${connectedClients} ${connectedClients === 1 ? 'aparelho conectado' : 'aparelhos conectados'} em tempo real`
+        : '🟡 Servidor local offline (abra via abrir-site.bat)';
+    }
+  }
+
+  async function initialSync() {
+    if (!IS_HTTP) {
+      isOnline = false;
+      updateSyncIndicators();
+      return;
+    }
+
+    try {
+      const [stateRes, netRes] = await Promise.all([
+        fetch('/api/state', { cache: 'no-store' }),
+        fetch('/api/network', { cache: 'no-store' })
+      ]);
+
+      if (netRes.ok) networkInfo = await netRes.json();
+
+      if (stateRes.ok) {
+        const json = await stateRes.json();
+        isOnline = true;
+        connectedClients = Math.max(1, json.connectedClients || 1);
+        const serverData = json.data || {};
+        let appliedAny = false;
+
+        // Apply existing server state onto this device
+        for (const [k, v] of Object.entries(serverData)) {
+          if (SYNC_KEYS.has(k) && v !== undefined && v !== null) {
+            const before = localStorage.getItem(k);
+            applyRemoteKey(k, v, false);
+            if (localStorage.getItem(k) !== before) appliedAny = true;
+          }
+        }
+
+        // Seed any local keys that server didn't have yet
+        const toSeed = {};
+        let hasSeed = false;
+        SYNC_KEYS.forEach((k) => {
+          if (serverData[k] === undefined) {
+            const localVal = localStorage.getItem(k);
+            if (localVal !== null) {
+              toSeed[k] = stripDeviceLocalFields(k, localVal);
+              hasSeed = true;
+            }
+          }
+        });
+
+        if (hasSeed) {
+          fetch('/api/seed', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ clientId: CLIENT_ID, data: toSeed })
+          }).catch(() => {});
+        }
+
+        if (appliedAny) {
+          window.dispatchEvent(new CustomEvent('cineflux:remote-sync', {
+            detail: { key: '*', label: 'Catálogo sincronizado com o servidor' }
+          }));
+        }
+      }
+    } catch {
+      isOnline = false;
+    }
+
+    updateSyncIndicators();
+    connectSSE();
+  }
+
+  function connectSSE() {
+    if (!IS_HTTP || typeof EventSource === 'undefined') return;
+    if (eventSource) {
+      try { eventSource.close(); } catch {}
+    }
+    try {
+      eventSource = new EventSource(`/api/events?clientId=${encodeURIComponent(CLIENT_ID)}`);
+      eventSource.onopen = () => {
+        isOnline = true;
+        updateSyncIndicators();
+      };
+      eventSource.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (typeof msg.connectedClients === 'number') {
+            connectedClients = msg.connectedClients;
+            updateSyncIndicators();
+          }
+          if (msg.type === 'sync' && msg.senderId !== CLIENT_ID) {
+            applyRemoteKey(msg.key, msg.value, true, msg.label, true);
+          }
+        } catch {}
+      };
+      eventSource.onerror = () => {
+        isOnline = false;
+        updateSyncIndicators();
+      };
+    } catch {}
+  }
+
+  window.CineFluxSync = {
+    getClientId: () => CLIENT_ID,
+    isOnline: () => isOnline,
+    getConnectedClients: () => connectedClients,
+    getNetworkInfo: () => networkInfo,
+    refreshNetworkInfo: async () => {
+      if (!IS_HTTP) return null;
+      try {
+        const r = await fetch('/api/network', { cache: 'no-store' });
+        if (r.ok) {
+          networkInfo = await r.json();
+          connectedClients = networkInfo.connectedClients || connectedClients;
+          updateSyncIndicators();
+          return networkInfo;
+        }
+      } catch {}
+      return networkInfo;
+    }
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initialSync);
+  } else {
+    initialSync();
+  }
+})();

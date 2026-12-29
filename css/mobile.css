@@ -1,0 +1,467 @@
+/* ==========================================================================
+   CINEFLUX MOBILE APP — Native Android / iOS PWA Experience
+   ========================================================================== */
+
+body.is-mobile-app {
+  padding-bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+  overscroll-behavior-y: contain;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Mobile App Splash Screen */
+.mobile-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  background: radial-gradient(ellipse 75% 55% at 50% 35%, rgba(124, 58, 237, 0.28), #06070c 72%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  transition: opacity 380ms ease, visibility 380ms ease;
+}
+.mobile-splash.hide {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.mobile-splash-icon {
+  width: 92px;
+  height: 92px;
+  border-radius: 24px;
+  box-shadow: 0 20px 54px rgba(229, 9, 20, 0.42);
+  object-fit: cover;
+}
+.mobile-splash-sub {
+  font-size: 0.8rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--violet-soft);
+  font-weight: 700;
+}
+
+/* Compact Mobile Top Bar */
+body.is-mobile-app .navbar {
+  height: 60px;
+  padding-inline: 14px;
+  background: rgba(8, 10, 16, 0.9);
+  backdrop-filter: blur(18px);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+body.is-mobile-app .main-nav,
+body.is-mobile-app .site-footer,
+body.is-mobile-app #btn-mobile-menu,
+body.is-mobile-app #btn-nav-add-media {
+  display: none !important;
+}
+
+body.is-mobile-app .brand-mark {
+  width: 30px;
+  height: 30px;
+  font-size: 0.82rem;
+}
+body.is-mobile-app .brand-name {
+  font-size: 1.15rem;
+}
+
+/* Live Sync Pill */
+.sync-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  font-family: var(--font-display);
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.sync-pill.is-online {
+  background: rgba(34, 197, 94, 0.16);
+  border: 1px solid rgba(34, 197, 94, 0.45);
+  color: #86efac;
+}
+.sync-pill.is-offline {
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fde68a;
+}
+
+/* Mobile Quick Category Chips Bar under Navbar */
+.mobile-cat-bar {
+  position: fixed;
+  top: 60px;
+  left: 0;
+  right: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: linear-gradient(180deg, rgba(8, 10, 16, 0.92) 0%, rgba(8, 10, 16, 0.65) 100%);
+  backdrop-filter: blur(12px);
+}
+.mobile-cat-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.mobile-cat-chip {
+  flex: 0 0 auto;
+  padding: 6px 14px;
+  border-radius: 99px;
+  font-family: var(--font-display);
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--border-subtle);
+  transition: all var(--transition-fast);
+}
+.mobile-cat-chip.active {
+  background: #fff;
+  color: #08090f;
+  border-color: #fff;
+}
+
+/* Mobile Hero & Cards Optimization */
+body.is-mobile-app .hero {
+  height: min(74dvh, 560px);
+  min-height: 460px;
+  margin-top: 60px;
+}
+body.is-mobile-app .hero-content-wrap {
+  padding: 0 16px 26px;
+}
+body.is-mobile-app .hero-title {
+  font-size: clamp(1.9rem, 7vw, 2.75rem);
+}
+body.is-mobile-app .hero-synopsis {
+  font-size: 0.88rem;
+  -webkit-line-clamp: 2;
+}
+body.is-mobile-app .hero-actions {
+  margin-top: 16px;
+}
+body.is-mobile-app .hero-actions .btn {
+  padding: 10px 16px;
+  font-size: 0.86rem;
+}
+
+body.is-mobile-app .hubs-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+body.is-mobile-app .hub-tile {
+  height: 62px;
+  padding: 8px;
+}
+body.is-mobile-app .hub-tile-name {
+  font-size: 0.72rem;
+}
+body.is-mobile-app .hub-tile-sub {
+  display: none;
+}
+
+body.is-mobile-app .view-browse {
+  padding-top: 118px;
+  padding-bottom: 96px;
+}
+
+body.is-mobile-app .view-shorts {
+  padding-top: 60px;
+  height: calc(100dvh - 66px);
+}
+body.is-mobile-app .short-slide {
+  height: calc(100dvh - 126px);
+  padding: 8px;
+}
+body.is-mobile-app .short-phone-frame {
+  height: 100%;
+  width: 100%;
+  max-width: 430px;
+  border-radius: 18px;
+}
+
+body.is-mobile-app .poster-card {
+  flex: 0 0 142px;
+}
+body.is-mobile-app .continue-card {
+  flex: 0 0 246px;
+}
+body.is-mobile-app .carousel-arrow {
+  display: none;
+}
+
+/* Native Fixed Bottom Tab Bar */
+.mobile-bottom-nav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 120;
+  height: calc(66px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  background: rgba(10, 12, 20, 0.96);
+  backdrop-filter: blur(20px);
+  border-top: 1px solid rgba(255, 255, 255, 0.11);
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  align-items: center;
+}
+
+.bottom-tab-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 100%;
+  color: var(--text-muted);
+  font-family: var(--font-display);
+  font-size: 0.68rem;
+  font-weight: 700;
+  transition: color var(--transition-fast), transform var(--transition-fast);
+}
+.bottom-tab-btn:active {
+  transform: scale(0.92);
+}
+.bottom-tab-btn.active {
+  color: #fff;
+}
+.bottom-tab-btn.active .bt-icon {
+  color: var(--crimson);
+}
+.bt-icon {
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.bt-post-orb {
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, var(--crimson) 0%, var(--violet) 100%);
+  color: #fff !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.35rem;
+  font-weight: 900;
+  box-shadow: 0 6px 20px var(--crimson-glow);
+}
+
+/* Slide-Up Mobile Account & Tools Sheet */
+.mobile-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 210;
+  background: rgba(4, 5, 10, 0.76);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  animation: fadeIn 180ms ease;
+}
+
+.mobile-sheet {
+  width: min(520px, 100%);
+  max-height: 84dvh;
+  overflow-y: auto;
+  background: #10121c;
+  border-top: 1px solid var(--border-medium);
+  border-radius: 22px 22px 0 0;
+  padding: 14px 20px calc(22px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: modalRise 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sheet-handle {
+  width: 42px;
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.22);
+  margin: 0 auto 4px;
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.sheet-head h3 {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+
+.sheet-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.sheet-tile {
+  padding: 13px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid var(--border-subtle);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+.sheet-tile:hover {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: var(--border-medium);
+}
+.sheet-tile strong {
+  font-family: var(--font-display);
+  font-size: 0.88rem;
+  color: #fff;
+}
+.sheet-tile span {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+/* Desktop Mobile-App QR Connection Modal */
+.mobile-connect-grid {
+  display: grid;
+  grid-template-columns: 204px minmax(0, 1fr);
+  gap: 20px;
+  align-items: center;
+  padding: 16px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--border-subtle);
+}
+
+.mobile-qr-frame {
+  width: 196px;
+  height: 196px;
+  padding: 10px;
+  border-radius: 16px;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+.mobile-qr-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Native App Store-Style Install Gate Screen for Phones */
+.mobile-install-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 320;
+  background:
+    radial-gradient(ellipse 75% 45% at 50% 0%, rgba(124, 58, 237, 0.28), transparent 68%),
+    radial-gradient(ellipse 60% 40% at 50% 100%, rgba(229, 9, 20, 0.2), transparent 70%),
+    rgba(6, 7, 12, 0.98);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  overflow-y: auto;
+}
+
+.install-gate-card {
+  width: min(440px, 100%);
+  margin: auto 0;
+  padding: 28px 24px;
+  border-radius: 24px;
+  background: rgba(16, 19, 30, 0.94);
+  border: 1px solid rgba(167, 139, 250, 0.32);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.82);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.install-app-icon {
+  width: 86px;
+  height: 86px;
+  border-radius: 22px;
+  object-fit: cover;
+  box-shadow: 0 14px 36px rgba(229, 9, 20, 0.42);
+}
+
+.install-gate-title {
+  font-family: var(--font-display);
+  font-size: 1.55rem;
+  font-weight: 900;
+  line-height: 1.1;
+}
+
+.install-gate-badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 7px;
+}
+
+.install-gate-desc {
+  font-size: 0.86rem;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.install-gate-actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+}
+.install-gate-actions .btn {
+  width: 100%;
+}
+
+.install-os-steps {
+  width: 100%;
+  text-align: left;
+  padding: 13px 15px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  line-height: 1.55;
+}
+.install-os-steps strong {
+  color: #fff;
+}
+.install-os-steps ol {
+  margin-top: 6px;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.install-required-note {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #fde68a;
+}
+
+@media (max-width: 640px) {
+  .mobile-connect-grid {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+}

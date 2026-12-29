@@ -1,0 +1,1177 @@
+/**
+ * CINEFLUX — Owner-Only Admin Command Center (`js/admin.js`)
+ * Access via:
+ *  - Secret keyboard shortcut: Ctrl + Shift + A
+ *  - Secret 5x rapid click on the CINEFLUX logo
+ *  - URL hash: #admin
+ *  - Discreet lock icon in the footer
+ *
+ * Security:
+ *  - First-time Owner Setup lets ONLY the owner define Master Admin Login + Master Password
+ *  - Stored using SHA-256 hash (Web Crypto API with deterministic fallback for file://)
+ *  - Brute-force lockout (30s after 3 failed attempts) + Access Audit Log
+ *  - Optional "Admin-Only Upload Mode" hides public "+ Adicionar" buttons for visitors
+ */
+window.CineFluxAdmin = (function () {
+  const ADMIN_VAULT_KEY = 'cineflux_admin_vault_v1';
+  const ADMIN_CONFIG_KEY = 'cineflux_admin_config_v1';
+  const ADMIN_LOG_KEY = 'cineflux_admin_audit_v1';
+  const ADMIN_SESSION_KEY = 'cineflux_admin_session_v1';
+
+  const state = {
+    vault: null, // { ownerName, adminLogin, passwordHash, createdAt }
+    config: {
+      adminOnlyUpload: false,
+      requireMobileInstall: false,
+      hiddenIds: [],
+      deletedIds: [],
+      overrides: {} // { [id]: { featured?: boolean, isNew?: boolean } }
+    },
+    auditLog: [],
+    isUnlocked: false,
+    failedAttempts: 0,
+    lockedUntil: 0,
+    activeTab: 'overview',
+    catalogSearch: '',
+    logoClicks: 0,
+    logoClickTimer: null,
+    callbacks: {}
+  };
+
+  const dom = {};
+
+  function cacheDom() {
+    // Login / First-Time Setup Modal
+    dom.loginModal = document.getElementById('admin-login-modal');
+    dom.btnCloseLogin = document.getElementById('btn-close-admin-login');
+    dom.setupPanel = document.getElementById('admin-setup-panel');
+    dom.authPanel = document.getElementById('admin-auth-panel');
+
+    dom.formSetup = document.getElementById('form-admin-setup');
+    dom.setupOwner = document.getElementById('admin-setup-owner');
+    dom.setupLogin = document.getElementById('admin-setup-login');
+    dom.setupPass = document.getElementById('admin-setup-pass');
+    dom.setupPass2 = document.getElementById('admin-setup-pass2');
+    dom.setupError = document.getElementById('admin-setup-error');
+
+    dom.formAuth = document.getElementById('form-admin-auth');
+    dom.authLogin = document.getElementById('admin-auth-login');
+    dom.authPass = document.getElementById('admin-auth-pass');
+    dom.authError = document.getElementById('admin-auth-error');
+    dom.authOwnerHint = document.getElementById('admin-auth-owner-hint');
+
+    // Full-Screen Admin Dashboard
+    dom.dashboard = document.getElementById('admin-dashboard');
+    dom.ownerBadge = document.getElementById('admin-owner-badge');
+    dom.navBtns = document.querySelectorAll('[data-admin-tab]');
+    dom.content = document.getElementById('admin-main-content');
+    dom.btnLockExit = document.getElementById('btn-admin-lock-exit');
+    dom.btnBrowseAsAdmin = document.getElementById('btn-admin-browse-site');
+    dom.btnQuickAdd = document.getElementById('btn-admin-quick-add');
+
+    // Floating Admin Active Bar (when browsing storefront as unlocked Admin)
+    dom.adminBar = document.getElementById('admin-active-bar');
+    dom.btnBarOpenPanel = document.getElementById('btn-bar-open-admin');
+    dom.btnBarLock = document.getElementById('btn-bar-lock-admin');
+  }
+
+  /* ========================================================================
+     CRYPTO HASHING (SHA-256 with safe fallback for file://)
+     ======================================================================== */
+  async function hashSecret(str) {
+    const salted = `CINEFLUX_OWNER_SALT_2026::${str}`;
+    if (window.crypto && window.crypto.subtle && window.TextEncoder) {
+      try {
+        const bytes = new TextEncoder().encode(salted);
+        const digest = await window.crypto.subtle.digest('SHA-256', bytes);
+        return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+      } catch {}
+    }
+    // Deterministic 64-bit fallback if running under non-secure file:// context
+    let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    for (let i = 0; i < salted.length; i++) {
+      const ch = salted.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return `fb_${(h2 >>> 0).toString(16).padStart(8, '0')}${(h1 >>> 0).toString(16).padStart(8, '0')}`;
+  }
+
+  /* ========================================================================
+     STORAGE & AUDIT LOG
+     ======================================================================== */
+  function loadStorage() {
+    try {
+      state.vault = JSON.parse(localStorage.getItem(ADMIN_VAULT_KEY) || 'null');
+    } catch { state.vault = null; }
+
+    try {
+      const cfg = JSON.parse(localStorage.getItem(ADMIN_CONFIG_KEY) || 'null');
+      if (cfg) {
+        state.config = {
+          adminOnlyUpload: Boolean(cfg.adminOnlyUpload),
+          requireMobileInstall: Boolean(cfg.requireMobileInstall),
+          hiddenIds: Array.isArray(cfg.hiddenIds) ? cfg.hiddenIds : [],
+          deletedIds: Array.isArray(cfg.deletedIds) ? cfg.deletedIds : [],
+          overrides: cfg.overrides || {}
+        };
+      }
+    } catch {}
+
+    try {
+      const logs = JSON.parse(localStorage.getItem(ADMIN_LOG_KEY) || '[]');
+      state.auditLog = Array.isArray(logs) ? logs : [];
+    } catch { state.auditLog = []; }
+  }
+
+  function saveVault() { try { localStorage.setItem(ADMIN_VAULT_KEY, JSON.stringify(state.vault)); } catch {} }
+  function saveConfig() { try { localStorage.setItem(ADMIN_CONFIG_KEY, JSON.stringify(state.config)); } catch {} }
+  function saveLog() { try { localStorage.setItem(ADMIN_LOG_KEY, JSON.stringify(state.auditLog.slice(0, 40))); } catch {} }
+
+  function recordAudit(action, ok = true) {
+    state.auditLog.unshift({
+      time: new Date().toLocaleString('pt-BR'),
+      action,
+      ok
+    });
+    saveLog();
+  }
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  /* ========================================================================
+     PUBLIC UPLOAD VISIBILITY CONTROL ("Somente Admin pode postar")
+     ======================================================================== */
+  function applyAdminOnlyUploadUI() {
+    const restricted = Boolean(state.config.adminOnlyUpload);
+    ['btn-nav-add-media', 'btn-mobile-add-media', 'btn-popover-studio', 'btn-browse-add-media', 'footer-open-studio'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.hidden = restricted;
+    });
+  }
+
+  /* ========================================================================
+     OPEN / CLOSE OWNER VAULT GATE & DASHBOARD
+     ======================================================================== */
+  function openEntryGate() {
+    if (!dom.loginModal) cacheDom();
+    if (state.isUnlocked) {
+      openDashboard();
+      return;
+    }
+
+    const hasVault = Boolean(state.vault && state.vault.passwordHash);
+    dom.setupPanel.hidden = hasVault;
+    dom.authPanel.hidden = !hasVault;
+    dom.setupError.hidden = true;
+    dom.authError.hidden = true;
+
+    if (hasVault) {
+      dom.formAuth.reset();
+      dom.authLogin.value = state.vault.adminLogin || '';
+      dom.authOwnerHint.textContent = `Acesso exclusivo do proprietário: ${state.vault.ownerName}`;
+      setTimeout(() => dom.authPass.focus(), 40);
+    } else {
+      dom.formSetup.reset();
+      dom.setupOwner.value = 'Uriel';
+      dom.setupLogin.value = 'admin@cineflux.com';
+      setTimeout(() => dom.setupPass.focus(), 40);
+    }
+
+    dom.loginModal.hidden = false;
+    document.body.classList.add('no-scroll');
+  }
+
+  function closeLoginModal() {
+    if (dom.loginModal) dom.loginModal.hidden = true;
+    syncBodyScroll();
+  }
+
+  function saveAdminSession(mode) {
+    try {
+      if (!state.isUnlocked) {
+        sessionStorage.removeItem(ADMIN_SESSION_KEY);
+      } else {
+        sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify({
+          unlocked: true,
+          mode: mode || (dom.dashboard && !dom.dashboard.hidden ? 'dashboard' : 'browse'),
+          tab: state.activeTab || 'overview'
+        }));
+      }
+    } catch {}
+  }
+
+  function openDashboard() {
+    if (!state.isUnlocked) {
+      openEntryGate();
+      return;
+    }
+    dom.loginModal.hidden = true;
+    if (dom.adminBar) dom.adminBar.hidden = true;
+    dom.ownerBadge.textContent = `👑 ${state.vault ? state.vault.ownerName : 'Administrador'}`;
+    dom.dashboard.hidden = false;
+    document.body.classList.add('no-scroll');
+    saveAdminSession('dashboard');
+    setTab(state.activeTab || 'overview');
+  }
+
+  function browseSiteAsAdmin() {
+    if (!state.isUnlocked) return;
+    if (dom.dashboard) dom.dashboard.hidden = true;
+    if (dom.adminBar) dom.adminBar.hidden = false;
+    saveAdminSession('browse');
+    syncBodyScroll();
+    state.callbacks.onAdminCatalogMutated?.();
+    window.CineFluxToast?.('👑 Modo Administrador ativo na vitrine — você pode deletar qualquer filme!');
+  }
+
+  function lockAndCloseDashboard() {
+    state.isUnlocked = false;
+    saveAdminSession(null);
+    if (dom.dashboard) dom.dashboard.hidden = true;
+    if (dom.adminBar) dom.adminBar.hidden = true;
+    if (window.location.hash === '#admin') {
+      try { window.history.replaceState(null, '', '#inicio'); } catch {}
+    }
+    recordAudit('Sessão do Painel Admin trancada manualmente', true);
+    syncBodyScroll();
+    state.callbacks.onAdminCatalogMutated?.();
+    window.CineFluxToast?.('🔒 Painel Administrativo trancado.');
+  }
+
+  function deleteAnyTitleByAdmin(id, titleHint = '') {
+    if (!state.isUnlocked) {
+      window.CineFluxToast?.('Ação restrita: desbloqueie o Painel Administrativo primeiro.');
+      return false;
+    }
+    const rawCatalog = state.callbacks.getAllRawCatalog ? state.callbacks.getAllRawCatalog() : [];
+    const target = rawCatalog.find((x) => x.id === id);
+    const label = titleHint || (target ? target.title : id);
+
+    // If it's a custom user-posted title, permanently delete from custom titles storage
+    let wasCustom = Boolean(target && target.isCustom);
+    try {
+      const custom = JSON.parse(localStorage.getItem('cineflux_custom_titles_v1') || '[]');
+      if (custom.some((x) => x.id === id)) {
+        wasCustom = true;
+        localStorage.setItem('cineflux_custom_titles_v1', JSON.stringify(custom.filter((x) => x.id !== id)));
+      }
+    } catch {}
+
+    // If base/TMDB title, add to deletedIds so it's completely removed from storefront
+    if (!wasCustom && !state.config.deletedIds.includes(id)) {
+      state.config.deletedIds.push(id);
+      state.config.hiddenIds = state.config.hiddenIds.filter((x) => x !== id);
+      saveConfig();
+    }
+
+    recordAudit(`Deletou "${label}" via controle total do Administrador`, true);
+    state.callbacks.onAdminTitleDeleted?.(id);
+    if (wasCustom) {
+      state.callbacks.onAdminForceReloadCustom?.();
+    } else {
+      state.callbacks.onAdminCatalogMutated?.();
+    }
+    window.CineFluxToast?.(`🗑 "${label}" deletado da plataforma pelo Administrador.`);
+    return true;
+  }
+
+  function restoreDeletedBaseTitle(id) {
+    if (!state.isUnlocked) return;
+    state.config.deletedIds = state.config.deletedIds.filter((x) => x !== id);
+    saveConfig();
+    recordAudit(`Restaurou título (${id}) da lixeira do Admin`, true);
+    state.callbacks.onAdminCatalogMutated?.();
+    window.CineFluxToast?.('♻ Título restaurado para o catálogo!');
+  }
+
+  function syncBodyScroll() {
+    const anyOpen =
+      (dom.loginModal && !dom.loginModal.hidden) ||
+      (dom.dashboard && !dom.dashboard.hidden) ||
+      !document.getElementById('profile-gate').hidden ||
+      !document.getElementById('detail-modal').hidden ||
+      !document.getElementById('search-overlay').hidden ||
+      !document.getElementById('settings-modal').hidden ||
+      (window.CineFluxAuth && window.CineFluxAuth.isModalOpen()) ||
+      (window.CineFluxStudio && window.CineFluxStudio.isModalOpen()) ||
+      (window.CineFluxBilling && window.CineFluxBilling.isModalOpen()) ||
+      (window.CineFluxFeatures && window.CineFluxFeatures.isModalOpen()) ||
+      (window.CineFluxPlayer && window.CineFluxPlayer.isOpen());
+    document.body.classList.toggle('no-scroll', anyOpen);
+  }
+
+  /* ========================================================================
+     READ LIVE PLATFORM METRICS FROM ALL MODULES
+     ======================================================================== */
+  function readPlatformSnapshot() {
+    let accounts = [];
+    try { accounts = JSON.parse(localStorage.getItem('cineflux_accounts_v1') || '[]'); } catch {}
+
+    let billing = {};
+    try { billing = JSON.parse(localStorage.getItem('cineflux_billing_v1') || '{}'); } catch {}
+
+    let reports = [];
+    try { reports = JSON.parse(localStorage.getItem('cineflux_reports_v1') || '[]'); } catch {}
+
+    let commentsObj = {};
+    try { commentsObj = JSON.parse(localStorage.getItem('cineflux_comments_v1') || '{}'); } catch {}
+
+    let customTitles = [];
+    try { customTitles = JSON.parse(localStorage.getItem('cineflux_custom_titles_v1') || '[]'); } catch {}
+
+    const fullCatalog = state.callbacks.getAllRawCatalog ? state.callbacks.getAllRawCatalog() : [];
+    const allComments = [];
+    Object.entries(commentsObj).forEach(([itemId, arr]) => {
+      (arr || []).forEach((c) => allComments.push({ ...c, itemId }));
+    });
+
+    const invoices = Array.isArray(billing.invoices) ? billing.invoices : [];
+    const activeSub = billing.subscription && billing.subscription.active ? billing.subscription : null;
+    const estRevenue = invoices.reduce((sum, inv) => {
+      const n = parseFloat(String(inv.amount || '0').replace(/[^\d,]/g, '').replace(',', '.')) || 0;
+      return sum + n;
+    }, 0);
+
+    return {
+      accounts,
+      billing,
+      invoices,
+      activeSub,
+      estRevenue,
+      reports,
+      openReports: reports.filter((r) => !r.resolved),
+      commentsObj,
+      allComments,
+      customTitles,
+      fullCatalog
+    };
+  }
+
+  /* ========================================================================
+     DASHBOARD TAB RENDERERS (6 FULL MANAGEMENT TABS)
+     ======================================================================== */
+  function setTab(tab) {
+    state.activeTab = tab;
+    dom.navBtns.forEach((b) => b.classList.toggle('active', b.dataset.adminTab === tab));
+    saveAdminSession('dashboard');
+    renderActiveTab();
+  }
+
+  function renderActiveTab() {
+    if (!dom.content) return;
+    const snap = readPlatformSnapshot();
+    if (state.activeTab === 'overview') renderOverviewTab(snap);
+    else if (state.activeTab === 'catalog') renderCatalogTab(snap);
+    else if (state.activeTab === 'accounts') renderAccountsTab(snap);
+    else if (state.activeTab === 'finance') renderFinanceTab(snap);
+    else if (state.activeTab === 'moderation') renderModerationTab(snap);
+    else if (state.activeTab === 'security') renderSecurityTab(snap);
+  }
+
+  function renderOverviewTab(snap) {
+    const revStr = snap.estRevenue.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    const billingStatus = window.CineFluxBilling ? window.CineFluxBilling.getStatus() : { mode: 'trial', daysLeft: 7 };
+    const statusLabel = billingStatus.mode === 'subscribed'
+      ? `VIP Ativo (${billingStatus.subscription.planName})`
+      : billingStatus.mode === 'trial'
+        ? `Trial (${billingStatus.daysLeft}d)`
+        : 'Expirado';
+
+    dom.content.innerHTML = `
+      <div class="admin-section-head">
+        <div>
+          <span class="eyebrow-tag">PAINEL DO PROPRIETÁRIO</span>
+          <h2>Visão Geral da Plataforma</h2>
+        </div>
+        <div class="admin-head-actions">
+          <button class="btn btn-primary btn-sm" data-adm-action="open-studio" type="button">+ Publicar Filme / Série</button>
+          <button class="btn btn-glass btn-sm" data-adm-action="export-all" type="button">⬇ Backup Total (.JSON)</button>
+        </div>
+      </div>
+
+      <div class="admin-kpi-grid">
+        <div class="kpi-card">
+          <span class="kpi-label">Títulos no Catálogo</span>
+          <strong class="kpi-value">${snap.fullCatalog.filter((x) => !state.config.deletedIds.includes(x.id)).length}</strong>
+          <span class="kpi-sub">${snap.customTitles.length} adicionados · ${state.config.hiddenIds.length} ocultos · ${state.config.deletedIds.length} lixeira</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Contas Cadastradas</span>
+          <strong class="kpi-value">${snap.accounts.length}</strong>
+          <span class="kpi-sub">E-mail & Telefone verificados</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Receita Registrada</span>
+          <strong class="kpi-value" style="color:#86efac;">${revStr}</strong>
+          <span class="kpi-sub">${snap.invoices.length} pagamentos · ${statusLabel}</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Relatos Pendentes</span>
+          <strong class="kpi-value" style="color:${snap.openReports.length ? '#fca5a5' : '#86efac'};">${snap.openReports.length}</strong>
+          <span class="kpi-sub">${snap.allComments.length} comentários publicados</span>
+        </div>
+      </div>
+
+      <div class="admin-two-col">
+        <div class="settings-card">
+          <h3>Controles Rápidos do Dono</h3>
+          <label class="checkbox-row">
+            <input id="adm-quick-only-upload" type="checkbox" ${state.config.adminOnlyUpload ? 'checked' : ''}>
+            <span><strong>Modo Plataforma Fechada:</strong> somente você (no Painel Admin) pode postar novos filmes (oculta o botão "+ Adicionar" dos visitantes).</span>
+          </label>
+          <label class="checkbox-row">
+            <input id="adm-quick-require-install" type="checkbox" ${state.config.requireMobileInstall ? 'checked' : ''}>
+            <span><strong>📲 Exigir App Instalado no Celular:</strong> bloqueia assistir pelo navegador do celular até a pessoa instalar o App CINEFLUX na tela inicial.</span>
+          </label>
+          <div class="tmdb-actions-row">
+            <button class="btn btn-glass btn-sm" data-adm-jump="catalog" type="button">🎬 Gerenciar Catálogo</button>
+            <button class="btn btn-glass btn-sm" data-adm-jump="finance" type="button">💰 Configurar PIX & Planos</button>
+            <button class="btn btn-glass btn-sm" data-adm-jump="moderation" type="button">⚠ Moderar Relatos (${snap.openReports.length})</button>
+          </div>
+        </div>
+
+        <div class="settings-card">
+          <h3>Últimos Acessos ao Painel</h3>
+          <div class="audit-mini-list">
+            ${state.auditLog.slice(0, 5).map((log) => `
+              <div class="audit-row">
+                <span class="audit-dot ${log.ok ? 'ok' : 'fail'}"></span>
+                <span>${escapeHtml(log.action)}</span>
+                <small>${log.time}</small>
+              </div>
+            `).join('') || '<p class="settings-hint">Nenhum evento registrado.</p>'}
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('adm-quick-only-upload')?.addEventListener('change', (e) => {
+      state.config.adminOnlyUpload = e.target.checked;
+      saveConfig();
+      applyAdminOnlyUploadUI();
+      recordAudit(e.target.checked ? 'Ativou Modo Somente Admin Posta Filmes' : 'Liberou postagem pública de filmes');
+      window.CineFluxToast?.(e.target.checked ? '🔒 Botão "+ Adicionar" ocultado dos visitantes.' : 'Botão "+ Adicionar" visível na navbar.');
+    });
+
+    document.getElementById('adm-quick-require-install')?.addEventListener('change', (e) => {
+      state.config.requireMobileInstall = e.target.checked;
+      saveConfig();
+      recordAudit(e.target.checked ? 'Ativou instalação obrigatória do App no celular' : 'Deixou instalação do App opcional');
+      window.CineFluxToast?.(e.target.checked ? '📲 Celulares agora precisam instalar o App para assistir.' : 'Instalação no celular definida como opcional.');
+    });
+  }
+
+  function renderCatalogTab(snap) {
+    const q = state.catalogSearch.trim().toLowerCase();
+    const activeItems = snap.fullCatalog.filter((item) => !state.config.deletedIds.includes(item.id));
+    const deletedBaseItems = snap.fullCatalog.filter((item) => state.config.deletedIds.includes(item.id));
+    const list = activeItems.filter((item) => !q || item.title.toLowerCase().includes(q) || (item.genres || []).join(' ').toLowerCase().includes(q));
+
+    dom.content.innerHTML = `
+      <div class="admin-section-head">
+        <div>
+          <span class="eyebrow-tag">SUPER ADMIN · CONTROLE TOTAL DO CATÁLOGO</span>
+          <h2>Gerenciar & Deletar Filmes, Séries & Animes (${list.length})</h2>
+        </div>
+        <div class="admin-head-actions">
+          <input id="adm-catalog-search" type="search" class="text-input" value="${escapeHtml(state.catalogSearch)}" placeholder="Filtrar título..." style="width:210px; height:36px;">
+          <button class="btn btn-primary btn-sm" data-adm-action="open-studio" type="button">+ Novo Título</button>
+        </div>
+      </div>
+
+      <div class="admin-table-list">
+        ${list.map((item) => {
+          const isHidden = state.config.hiddenIds.includes(item.id);
+          const ov = state.config.overrides[item.id] || {};
+          const isHero = ov.featured !== undefined ? ov.featured : !!item.featured;
+          const isNew = ov.isNew !== undefined ? ov.isNew : !!item.isNew;
+          return `
+            <div class="manage-item-row ${isHidden ? 'report-resolved' : ''}">
+              <img class="manage-thumb" src="${item.poster}" alt="${escapeHtml(item.title)}">
+              <div class="manage-info">
+                <div class="manage-title-line">
+                  <strong>${escapeHtml(item.title)}</strong>
+                  <span class="tech-badge tech-violet">${item.type}</span>
+                  ${item.isCustom ? `<span class="tech-badge tech-dub">Postado por ${escapeHtml(item.ownerName || 'Autor')}</span>` : '<span class="tech-badge">Catálogo Base</span>'}
+                  ${isHidden ? '<span class="tech-badge tech-4k">OCULTO</span>' : ''}
+                </div>
+                <p class="manage-meta">${item.year} · ★ ${item.score} · ${item.country || 'Intl'} · ${(item.genres || []).join(', ')}</p>
+              </div>
+              <div class="manage-actions">
+                <button class="btn ${isHero ? 'btn-primary' : 'btn-ghost-sm'} btn-sm" data-adm-toggle-hero="${item.id}" type="button" title="Destacar no Banner Principal">★ Hero</button>
+                <button class="btn ${isNew ? 'btn-glass' : 'btn-ghost-sm'} btn-sm" data-adm-toggle-new="${item.id}" type="button">NOVO</button>
+                <button class="btn btn-ghost-sm" data-adm-toggle-hide="${item.id}" type="button">${isHidden ? '👁 Mostrar' : '🙈 Ocultar'}</button>
+                <button class="btn btn-danger-glass btn-sm" data-adm-delete-any="${item.id}" data-adm-title="${escapeHtml(item.title)}" type="button">🗑 Deletar</button>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+
+      ${deletedBaseItems.length ? `
+        <div class="settings-card" style="margin-top:8px;">
+          <div class="settings-card-head">
+            <h3>🗑 Lixeira do Catálogo Base (${deletedBaseItems.length})</h3>
+            <button class="btn btn-ghost-sm" data-adm-restore-all="1" type="button">♻ Restaurar Todos</button>
+          </div>
+          <div class="admin-table-list">
+            ${deletedBaseItems.map((item) => `
+              <div class="manage-item-row report-resolved">
+                <img class="manage-thumb" src="${item.poster}" alt="${escapeHtml(item.title)}">
+                <div class="manage-info">
+                  <div class="manage-title-line">
+                    <strong>${escapeHtml(item.title)}</strong>
+                    <span class="tech-badge tech-4k">DELETADO</span>
+                  </div>
+                  <p class="manage-meta">${item.year} · ${item.type} · Removido do site público</p>
+                </div>
+                <button class="btn btn-glass btn-sm" data-adm-restore-id="${item.id}" type="button">♻ Restaurar</button>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
+    `;
+
+    const searchInp = document.getElementById('adm-catalog-search');
+    searchInp?.addEventListener('input', () => {
+      state.catalogSearch = searchInp.value;
+      renderCatalogTab(readPlatformSnapshot());
+      const newInp = document.getElementById('adm-catalog-search');
+      if (newInp) { newInp.focus(); newInp.setSelectionRange(newInp.value.length, newInp.value.length); }
+    });
+  }
+
+  function renderAccountsTab(snap) {
+    dom.content.innerHTML = `
+      <div class="admin-section-head">
+        <div>
+          <span class="eyebrow-tag">USUÁRIOS REGISTRADOS</span>
+          <h2>Contas & Assinantes (${snap.accounts.length})</h2>
+        </div>
+      </div>
+
+      <div class="admin-table-list">
+        ${snap.accounts.length ? snap.accounts.map((acc) => `
+          <div class="manage-item-row">
+            <div class="account-avatar-lg" style="width:46px; height:46px; font-size:1.2rem; border-radius:12px;">${escapeHtml((acc.name || 'U').charAt(0).toUpperCase())}</div>
+            <div class="manage-info">
+              <div class="manage-title-line">
+                <strong>${escapeHtml(acc.name)}</strong>
+                <span class="status-pill status-live">✓ Verificada</span>
+                <span class="tech-badge tech-4k">${acc.plan === 'premium-4k' ? 'Premium 4K' : 'Padrão HD'}</span>
+              </div>
+              <p class="manage-meta">
+                ${acc.email ? `📧 ${escapeHtml(acc.email)}` : 'Sem e-mail'} ·
+                ${acc.phoneDisplay ? `📱 ${escapeHtml(acc.phoneDisplay)}` : 'Sem telefone'} ·
+                Desde ${acc.createdAt || 'Hoje'}
+              </p>
+            </div>
+            <div class="manage-actions">
+              <button class="btn btn-glass btn-sm" data-adm-toggle-plan="${acc.id}" type="button">Trocar Plano</button>
+              <button class="btn btn-ghost-sm manage-del-btn" data-adm-del-account="${acc.id}" type="button">Remover</button>
+            </div>
+          </div>
+        `).join('') : `
+          <div class="empty-state" style="padding:40px 20px;">
+            <div class="empty-icon">👥</div>
+            <h3>Nenhuma conta de cliente cadastrada ainda</h3>
+            <p>Quando visitantes se cadastrarem usando E-mail ou Telefone, todas as contas aparecerão listadas aqui para você gerenciar.</p>
+          </div>
+        `}
+      </div>
+    `;
+  }
+
+  function renderFinanceTab(snap) {
+    const pixKey = snap.billing.merchantPixKey || 'pagamentos@cineflux.com.br';
+    const pixName = snap.billing.merchantName || 'CINEFLUX STREAMING';
+
+    dom.content.innerHTML = `
+      <div class="admin-section-head">
+        <div>
+          <span class="eyebrow-tag">FINANCEIRO & RECEBIMENTOS</span>
+          <h2>PIX do Recebedor, Trial 7 Dias & Faturas</h2>
+        </div>
+      </div>
+
+      <div class="settings-card" style="margin-bottom:16px;">
+        <h3>Sua Chave PIX Oficial no Checkout</h3>
+        <div class="studio-grid-2">
+          <div class="form-field">
+            <label for="adm-pix-key">Chave PIX (CPF, E-mail, Celular ou Aleatória)</label>
+            <input id="adm-pix-key" type="text" class="text-input" value="${escapeHtml(pixKey)}">
+          </div>
+          <div class="form-field">
+            <label for="adm-pix-name">Nome exibido no app do banco</label>
+            <input id="adm-pix-name" type="text" class="text-input" value="${escapeHtml(pixName)}">
+          </div>
+        </div>
+        <div class="tmdb-actions-row">
+          <button id="btn-adm-save-pix" class="btn btn-primary btn-sm" type="button">Salvar Dados PIX</button>
+          <button class="btn btn-glass btn-sm" data-adm-action="sim-expire" type="button">⏩ Testar Paywall (Fim dos 7 Dias)</button>
+          <button class="btn btn-ghost-sm" data-adm-action="sim-reset" type="button">🔄 Resetar Trial para 7 Dias</button>
+          <button class="btn btn-ghost-sm" data-adm-action="grant-7d" type="button">🎁 Conceder +7 Dias Grátis</button>
+        </div>
+      </div>
+
+      <div class="settings-card">
+        <h3>Histórico de Pagamentos / Faturas (${snap.invoices.length})</h3>
+        <div class="admin-table-list">
+          ${snap.invoices.length ? snap.invoices.map((inv) => `
+            <div class="manage-item-row">
+              <div class="manage-info">
+                <div class="manage-title-line">
+                  <strong>#${escapeHtml(inv.code)} · ${escapeHtml(inv.planName)}</strong>
+                  <span class="status-pill status-live">PAGO</span>
+                </div>
+                <p class="manage-meta">${escapeHtml(inv.method)} · Data: ${inv.date}</p>
+              </div>
+              <strong style="font-family:var(--font-display); font-size:1.1rem; color:#86efac;">${escapeHtml(inv.amount)}</strong>
+            </div>
+          `).join('') : '<p class="settings-hint">Nenhum pagamento registrado ainda.</p>'}
+        </div>
+      </div>
+    `;
+
+    document.getElementById('btn-adm-save-pix')?.addEventListener('click', () => {
+      const k = document.getElementById('adm-pix-key').value.trim();
+      const n = document.getElementById('adm-pix-name').value.trim();
+      if (!k) return window.CineFluxToast?.('Digite uma chave PIX válida.');
+      const b = snap.billing || {};
+      b.merchantPixKey = k;
+      if (n) b.merchantName = n.toUpperCase();
+      localStorage.setItem('cineflux_billing_v1', JSON.stringify(b));
+      document.getElementById('settings-pix-key').value = k;
+      document.getElementById('settings-pix-name').value = b.merchantName || n;
+      document.getElementById('btn-save-pix-config')?.click();
+      recordAudit(`Atualizou chave PIX do recebedor para ${k}`);
+    });
+  }
+
+  function renderModerationTab(snap) {
+    dom.content.innerHTML = `
+      <div class="admin-section-head">
+        <div>
+          <span class="eyebrow-tag">MODERAÇÃO & QUALIDADE</span>
+          <h2>Relatos de Erro (${snap.openReports.length} abertos) & Comentários (${snap.allComments.length})</h2>
+        </div>
+      </div>
+
+      <div class="settings-card" style="margin-bottom:16px;">
+        <h3>⚠ Relatos de Vídeos / Links Quebrados</h3>
+        <div class="admin-table-list">
+          ${snap.reports.length ? snap.reports.map((rep) => `
+            <div class="manage-item-row ${rep.resolved ? 'report-resolved' : ''}">
+              <div class="manage-info">
+                <div class="manage-title-line">
+                  <strong>${escapeHtml(rep.itemTitle)}</strong>
+                  <span class="tech-badge ${rep.resolved ? 'tech-dub' : 'tech-4k'}">${rep.resolved ? 'RESOLVIDO' : escapeHtml(rep.reason)}</span>
+                </div>
+                <p class="manage-meta">Reportado por ${escapeHtml(rep.reporter)} em ${rep.date}${rep.details ? ` · "${escapeHtml(rep.details)}"` : ''}</p>
+              </div>
+              <div class="manage-actions">
+                ${!rep.resolved ? `<button class="btn btn-glass btn-sm" data-adm-resolve-rep="${rep.id}" type="button">✓ Resolver</button>` : ''}
+                <button class="btn btn-ghost-sm manage-del-btn" data-adm-del-rep="${rep.id}" type="button">Apagar</button>
+              </div>
+            </div>
+          `).join('') : '<p class="settings-hint">Nenhum relato pendente. Tudo funcionando liso!</p>'}
+        </div>
+      </div>
+
+      <div class="settings-card">
+        <h3>💬 Moderação de Comentários da Comunidade</h3>
+        <div class="admin-table-list">
+          ${snap.allComments.length ? snap.allComments.map((c) => `
+            <div class="manage-item-row">
+              <div class="manage-info">
+                <div class="manage-title-line">
+                  <strong>${escapeHtml(c.authorName)}</strong>
+                  <span class="star-score">★ ${c.stars || 5}</span>
+                  <span class="tech-badge">${escapeHtml(c.itemId)}</span>
+                </div>
+                <p class="manage-meta">"${escapeHtml(c.text)}" · ${c.date}</p>
+              </div>
+              <button class="btn btn-ghost-sm manage-del-btn" data-adm-del-comment="${c.itemId}|${c.id}" type="button">🗑 Remover</button>
+            </div>
+          `).join('') : '<p class="settings-hint">Nenhum comentário publicado.</p>'}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderSecurityTab() {
+    dom.content.innerHTML = `
+      <div class="admin-section-head">
+        <div>
+          <span class="eyebrow-tag">COFRE DO PROPRIETÁRIO</span>
+          <h2>Segurança, Senha Mestra & Backup</h2>
+        </div>
+      </div>
+
+      <div class="admin-two-col">
+        <div class="settings-card">
+          <h3>Alterar Credenciais do Dono</h3>
+          <form id="form-adm-change-creds" class="auth-form" style="margin-top:0;">
+            <div class="form-field">
+              <label for="adm-upd-owner">Seu Nome (Proprietário)</label>
+              <input id="adm-upd-owner" type="text" class="text-input" value="${escapeHtml(state.vault?.ownerName || 'Uriel')}">
+            </div>
+            <div class="form-field">
+              <label for="adm-upd-login">Login / E-mail de Admin</label>
+              <input id="adm-upd-login" type="text" class="text-input" value="${escapeHtml(state.vault?.adminLogin || '')}">
+            </div>
+            <div class="form-field">
+              <label for="adm-upd-pass">Nova Senha Mestra (mín. 6 caracteres)</label>
+              <input id="adm-upd-pass" type="password" class="text-input" placeholder="Deixe vazio para manter a atual">
+            </div>
+            <button class="btn btn-primary btn-sm" type="submit">Atualizar Cofre do Dono</button>
+          </form>
+        </div>
+
+        <div class="settings-card">
+          <h3>Backup Completo & Atalhos Secretos</h3>
+          <p class="settings-hint">
+            Somente você acessa este painel usando sua senha mestra (protegida com hash <strong>SHA-256</strong>). Atalhos rápidos:<br>
+            • Teclado: <strong>Ctrl + Shift + A</strong><br>
+            • Toque secreto: <strong>5 cliques no logo CINEFLUX</strong><br>
+            • Link direto: <strong>#admin</strong>
+          </p>
+          <div class="tmdb-actions-row">
+            <button class="btn btn-glass btn-sm" data-adm-action="export-all" type="button">⬇ Exportar Backup Completo</button>
+            <label class="btn btn-ghost-sm" style="cursor:pointer;">
+              ⬆ Restaurar Backup (.JSON)
+              <input id="adm-import-backup" type="file" accept=".json,application/json" hidden>
+            </label>
+          </div>
+          <div style="margin-top:8px;">
+            <h4 style="font-size:0.84rem; margin-bottom:8px;">Log de Auditoria</h4>
+            <div class="audit-mini-list">
+              ${state.auditLog.slice(0, 8).map((log) => `
+                <div class="audit-row">
+                  <span class="audit-dot ${log.ok ? 'ok' : 'fail'}"></span>
+                  <span>${escapeHtml(log.action)}</span>
+                  <small>${log.time}</small>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('form-adm-change-creds')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const owner = document.getElementById('adm-upd-owner').value.trim();
+      const login = document.getElementById('adm-upd-login').value.trim().toLowerCase();
+      const pass = document.getElementById('adm-upd-pass').value;
+      if (owner.length < 2 || login.length < 3) {
+        return window.CineFluxToast?.('Preencha nome e login válidos.');
+      }
+      if (pass && pass.length < 6) {
+        return window.CineFluxToast?.('A nova senha mestra precisa ter no mínimo 6 caracteres.');
+      }
+      state.vault.ownerName = owner;
+      state.vault.adminLogin = login;
+      if (pass) state.vault.passwordHash = await hashSecret(pass);
+      saveVault();
+      dom.ownerBadge.textContent = `👑 ${owner}`;
+      recordAudit('Credenciais mestras do proprietário atualizadas', true);
+      window.CineFluxToast?.('🔐 Credenciais do Painel Admin atualizadas!');
+      renderSecurityTab();
+    });
+
+    document.getElementById('adm-import-backup')?.addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(reader.result);
+          if (!parsed || typeof parsed !== 'object' || !parsed.cinefluxBackup) throw new Error();
+          Object.entries(parsed.data || {}).forEach(([k, v]) => {
+            if (k.startsWith('cineflux_') && k !== ADMIN_VAULT_KEY) {
+              localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v));
+            }
+          });
+          window.CineFluxToast?.('Backup restaurado! Recarregando plataforma...');
+          setTimeout(() => window.location.reload(), 900);
+        } catch {
+          window.CineFluxToast?.('Arquivo de backup inválido.');
+        }
+      };
+      reader.readAsText(file);
+    });
+  }
+
+  function exportFullPlatformBackup() {
+    const data = {};
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('cineflux_') && k !== ADMIN_VAULT_KEY) {
+        data[k] = localStorage.getItem(k);
+      }
+    }
+    const payload = { cinefluxBackup: true, exportedAt: new Date().toISOString(), data };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `cineflux-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    recordAudit('Exportou backup completo da plataforma');
+    window.CineFluxToast?.('Backup completo baixado em .JSON!');
+  }
+
+  /* ========================================================================
+     EVENT BINDINGS
+     ======================================================================== */
+  function bindEvents() {
+    dom.btnCloseLogin.addEventListener('click', closeLoginModal);
+    dom.loginModal.addEventListener('click', (e) => { if (e.target === dom.loginModal) closeLoginModal(); });
+
+    // First-Time Owner Vault Setup
+    dom.formSetup.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      dom.setupError.hidden = true;
+      const ownerName = dom.setupOwner.value.trim();
+      const adminLogin = dom.setupLogin.value.trim().toLowerCase();
+      const pass = dom.setupPass.value;
+      const pass2 = dom.setupPass2.value;
+
+      if (ownerName.length < 2) {
+        dom.setupError.textContent = 'Informe seu nome de proprietário.';
+        dom.setupError.hidden = false;
+        return;
+      }
+      if (adminLogin.length < 3) {
+        dom.setupError.textContent = 'Crie um login ou e-mail de administrador válido.';
+        dom.setupError.hidden = false;
+        return;
+      }
+      if (pass.length < 6) {
+        dom.setupError.textContent = 'A senha mestra deve ter no mínimo 6 caracteres.';
+        dom.setupError.hidden = false;
+        return;
+      }
+      if (pass !== pass2) {
+        dom.setupError.textContent = 'As duas senhas não conferem.';
+        dom.setupError.hidden = false;
+        return;
+      }
+
+      const passwordHash = await hashSecret(pass);
+      state.vault = {
+        ownerName,
+        adminLogin,
+        passwordHash,
+        createdAt: new Date().toLocaleDateString('pt-BR')
+      };
+      saveVault();
+      state.isUnlocked = true;
+      recordAudit(`Cofre Admin configurado por ${ownerName}`, true);
+      window.CineFluxToast?.(`🔐 Cofre configurado! Bem-vindo ao Painel Admin, ${ownerName}.`);
+      openDashboard();
+    });
+
+    // Subsequent Owner Login with Brute-Force Protection
+    dom.formAuth.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      dom.authError.hidden = true;
+
+      const now = Date.now();
+      if (now < state.lockedUntil) {
+        const secs = Math.ceil((state.lockedUntil - now) / 1000);
+        dom.authError.textContent = `Acesso bloqueado por segurança. Aguarde ${secs}s.`;
+        dom.authError.hidden = false;
+        return;
+      }
+
+      const login = dom.authLogin.value.trim().toLowerCase();
+      const pass = dom.authPass.value;
+      const enteredHash = await hashSecret(pass);
+
+      if (!state.vault || login !== state.vault.adminLogin || enteredHash !== state.vault.passwordHash) {
+        state.failedAttempts += 1;
+        recordAudit(`Tentativa de acesso negada (${login || 'vazio'})`, false);
+        if (state.failedAttempts >= 3) {
+          state.lockedUntil = Date.now() + 30000;
+          state.failedAttempts = 0;
+          dom.authError.textContent = '3 tentativas incorretas! Cofre travado por 30 segundos.';
+        } else {
+          dom.authError.textContent = `Credenciais incorretas (${3 - state.failedAttempts} tentativas restantes).`;
+        }
+        dom.authError.hidden = false;
+        return;
+      }
+
+      state.failedAttempts = 0;
+      state.isUnlocked = true;
+      recordAudit(`Login autorizado (${state.vault.ownerName})`, true);
+      openDashboard();
+    });
+
+    // Dashboard sidebar tabs & top buttons
+    dom.navBtns.forEach((b) => b.addEventListener('click', () => setTab(b.dataset.adminTab)));
+    dom.btnLockExit.addEventListener('click', lockAndCloseDashboard);
+    dom.btnBrowseAsAdmin?.addEventListener('click', browseSiteAsAdmin);
+    dom.btnBarOpenPanel?.addEventListener('click', openDashboard);
+    dom.btnBarLock?.addEventListener('click', lockAndCloseDashboard);
+    dom.btnQuickAdd.addEventListener('click', () => {
+      dom.dashboard.hidden = true;
+      window.CineFluxStudio?.openModal('create');
+    });
+
+    // Dashboard Action Delegation
+    dom.content.addEventListener('click', (e) => {
+      const jump = e.target.closest('[data-adm-jump]');
+      if (jump) return setTab(jump.dataset.admJump);
+
+      const act = e.target.closest('[data-adm-action]');
+      if (act) {
+        const a = act.dataset.admAction;
+        if (a === 'open-studio') {
+          dom.dashboard.hidden = true;
+          window.CineFluxStudio?.openModal('create');
+        } else if (a === 'export-all') {
+          exportFullPlatformBackup();
+        } else if (a === 'sim-expire') {
+          dom.dashboard.hidden = true;
+          document.getElementById('btn-sim-expire-trial')?.click();
+        } else if (a === 'sim-reset') {
+          document.getElementById('btn-sim-reset-trial')?.click();
+          renderActiveTab();
+        } else if (a === 'grant-7d') {
+          window.CineFluxBilling?.addBonusDays(7);
+          recordAudit('Concedeu +7 dias grátis pelo Painel Admin');
+          window.CineFluxToast?.('🎁 +7 dias grátis concedidos!');
+          renderActiveTab();
+        }
+        return;
+      }
+
+      // Catalog Super-Admin Actions
+      const togHero = e.target.closest('[data-adm-toggle-hero]');
+      if (togHero) {
+        const id = togHero.dataset.admToggleHero;
+        const item = readPlatformSnapshot().fullCatalog.find((x) => x.id === id);
+        if (!item) return;
+        const cur = state.config.overrides[id]?.featured ?? !!item.featured;
+        state.config.overrides[id] = { ...(state.config.overrides[id] || {}), featured: !cur };
+        saveConfig();
+        state.callbacks.onAdminCatalogMutated?.();
+        renderActiveTab();
+        return;
+      }
+
+      const togNew = e.target.closest('[data-adm-toggle-new]');
+      if (togNew) {
+        const id = togNew.dataset.admToggleNew;
+        const item = readPlatformSnapshot().fullCatalog.find((x) => x.id === id);
+        if (!item) return;
+        const cur = state.config.overrides[id]?.isNew ?? !!item.isNew;
+        state.config.overrides[id] = { ...(state.config.overrides[id] || {}), isNew: !cur };
+        saveConfig();
+        state.callbacks.onAdminCatalogMutated?.();
+        renderActiveTab();
+        return;
+      }
+
+      const togHide = e.target.closest('[data-adm-toggle-hide]');
+      if (togHide) {
+        const id = togHide.dataset.admToggleHide;
+        const idx = state.config.hiddenIds.indexOf(id);
+        if (idx >= 0) state.config.hiddenIds.splice(idx, 1);
+        else state.config.hiddenIds.push(id);
+        saveConfig();
+        state.callbacks.onAdminCatalogMutated?.();
+        renderActiveTab();
+        return;
+      }
+
+      const delAny = e.target.closest('[data-adm-delete-any]');
+      if (delAny) {
+        const id = delAny.dataset.admDeleteAny;
+        const title = delAny.dataset.admTitle || '';
+        deleteAnyTitleByAdmin(id, title);
+        renderActiveTab();
+        return;
+      }
+
+      const restoreOne = e.target.closest('[data-adm-restore-id]');
+      if (restoreOne) {
+        restoreDeletedBaseTitle(restoreOne.dataset.admRestoreId);
+        renderActiveTab();
+        return;
+      }
+
+      if (e.target.closest('[data-adm-restore-all]')) {
+        state.config.deletedIds = [];
+        saveConfig();
+        recordAudit('Restaurou todos os títulos da lixeira do Admin');
+        state.callbacks.onAdminCatalogMutated?.();
+        window.CineFluxToast?.('♻ Todos os títulos do catálogo base foram restaurados!');
+        renderActiveTab();
+        return;
+      }
+
+      // Accounts Actions
+      const togPlan = e.target.closest('[data-adm-toggle-plan]');
+      if (togPlan) {
+        const aid = togPlan.dataset.admTogglePlan;
+        const accounts = readPlatformSnapshot().accounts;
+        const acc = accounts.find((a) => a.id === aid);
+        if (acc) {
+          acc.plan = acc.plan === 'premium-4k' ? 'standard-hd' : 'premium-4k';
+          localStorage.setItem('cineflux_accounts_v1', JSON.stringify(accounts));
+          window.CineFluxToast?.(`Plano de ${acc.name} alterado para ${acc.plan === 'premium-4k' ? 'Premium 4K' : 'Padrão HD'}.`);
+          renderActiveTab();
+        }
+        return;
+      }
+
+      const delAcc = e.target.closest('[data-adm-del-account]');
+      if (delAcc) {
+        const aid = delAcc.dataset.admDelAccount;
+        const accounts = readPlatformSnapshot().accounts.filter((a) => a.id !== aid);
+        localStorage.setItem('cineflux_accounts_v1', JSON.stringify(accounts));
+        if (localStorage.getItem('cineflux_session_v1') === aid) localStorage.removeItem('cineflux_session_v1');
+        recordAudit(`Removeu conta de usuário (${aid})`);
+        window.CineFluxToast?.('Conta removida pelo Administrador.');
+        renderActiveTab();
+        return;
+      }
+
+      // Moderation Actions
+      const resRep = e.target.closest('[data-adm-resolve-rep]');
+      if (resRep) {
+        const rid = resRep.dataset.admResolveRep;
+        const reports = readPlatformSnapshot().reports;
+        const r = reports.find((x) => x.id === rid);
+        if (r) r.resolved = true;
+        localStorage.setItem('cineflux_reports_v1', JSON.stringify(reports));
+        window.CineFluxFeatures?.renderStudioReports();
+        renderActiveTab();
+        return;
+      }
+
+      const delRep = e.target.closest('[data-adm-del-rep]');
+      if (delRep) {
+        const rid = delRep.dataset.admDelRep;
+        const reports = readPlatformSnapshot().reports.filter((x) => x.id !== rid);
+        localStorage.setItem('cineflux_reports_v1', JSON.stringify(reports));
+        window.CineFluxFeatures?.renderStudioReports();
+        renderActiveTab();
+        return;
+      }
+
+      const delCom = e.target.closest('[data-adm-del-comment]');
+      if (delCom) {
+        const [itemId, cid] = delCom.dataset.admDelComment.split('|');
+        const cObj = readPlatformSnapshot().commentsObj;
+        if (cObj[itemId]) {
+          cObj[itemId] = cObj[itemId].filter((x) => x.id !== cid);
+          localStorage.setItem('cineflux_comments_v1', JSON.stringify(cObj));
+          recordAudit(`Moderou e apagou comentário em ${itemId}`);
+          window.CineFluxToast?.('Comentário removido pela moderação.');
+          renderActiveTab();
+        }
+      }
+    });
+
+    // Secret Entry Triggers:
+    // 1. Ctrl + Shift + A
+    document.addEventListener('keydown', (e) => {
+      if (e.ctrlKey && e.shiftKey && (e.key === 'A' || e.key === 'a')) {
+        e.preventDefault();
+        openEntryGate();
+      } else if (e.key === 'Escape') {
+        if (dom.loginModal && !dom.loginModal.hidden) closeLoginModal();
+        else if (dom.dashboard && !dom.dashboard.hidden) lockAndCloseDashboard();
+      }
+    });
+
+    // 2. Secret 5x rapid click on top navbar logo
+    document.querySelector('.navbar .brand-lockup')?.addEventListener('click', () => {
+      state.logoClicks += 1;
+      clearTimeout(state.logoClickTimer);
+      if (state.logoClicks >= 5) {
+        state.logoClicks = 0;
+        openEntryGate();
+      } else {
+        state.logoClickTimer = setTimeout(() => { state.logoClicks = 0; }, 1400);
+      }
+    });
+
+    // 3. Discreet footer lock trigger
+    document.getElementById('footer-open-admin')?.addEventListener('click', openEntryGate);
+
+    // 4. URL hash #admin
+    const checkHash = () => {
+      if (window.location.hash === '#admin') {
+        openEntryGate();
+      }
+    };
+    window.addEventListener('hashchange', checkHash);
+    setTimeout(checkHash, 200);
+  }
+
+  function applyCatalogOverrides(items) {
+    return (items || [])
+      .filter((item) => !state.config.deletedIds.includes(item.id) && !state.config.hiddenIds.includes(item.id))
+      .map((item) => {
+        const ov = state.config.overrides[item.id];
+        return ov ? { ...item, ...ov } : item;
+      });
+  }
+
+  function init(callbacks = {}) {
+    cacheDom();
+    state.callbacks = callbacks;
+    loadStorage();
+    bindEvents();
+    applyAdminOnlyUploadUI();
+
+    // Keep Admin Dashboard / Admin Browse Mode open on the SAME tab if owner presses F5!
+    try {
+      const sess = JSON.parse(sessionStorage.getItem(ADMIN_SESSION_KEY) || 'null');
+      if (sess && sess.unlocked && state.vault && state.vault.passwordHash) {
+        state.isUnlocked = true;
+        state.activeTab = sess.tab || 'overview';
+        if (sess.mode === 'dashboard') {
+          openDashboard();
+        } else if (sess.mode === 'browse') {
+          if (dom.adminBar) dom.adminBar.hidden = false;
+        }
+      }
+    } catch {}
+  }
+
+  function reloadFromStorage() {
+    loadStorage();
+    applyAdminOnlyUploadUI();
+    if (state.isUnlocked && dom.dashboard && !dom.dashboard.hidden) {
+      renderActiveTab();
+    }
+  }
+
+  return {
+    init,
+    openEntryGate,
+    openDashboard,
+    deleteAnyTitleByAdmin,
+    applyCatalogOverrides,
+    reloadFromStorage,
+    isAdminUnlocked: () => Boolean(state.isUnlocked),
+    isAdminOnlyUpload: () => Boolean(state.config.adminOnlyUpload),
+    isMobileInstallRequired: () => Boolean(state.config.requireMobileInstall),
+    isOpen: () => Boolean((dom.loginModal && !dom.loginModal.hidden) || (dom.dashboard && !dom.dashboard.hidden))
+  };
+})();

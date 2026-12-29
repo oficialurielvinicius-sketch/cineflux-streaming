@@ -1,0 +1,8 @@
+node_modules/
+data/
+*.tmp
+.DS_Store
+Thumbs.db
+android-app/app/build/
+android-app/.gradle/
+DEPLOY-GITHUB/

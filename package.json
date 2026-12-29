@@ -1,0 +1,12 @@
+{
+  "name": "cineflux-streaming",
+  "version": "1.0.0",
+  "description": "CINEFLUX — Plataforma de Filmes, Séries & Animes 4K coligada PC + App Celular em tempo real",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
