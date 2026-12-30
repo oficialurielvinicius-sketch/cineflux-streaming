@@ -101,11 +101,16 @@
     }
   }
 
+  const lastSyncedValues = {};
+
   function pushKeyToServer(key, rawValue) {
     if (!IS_HTTP || !SYNC_KEYS.has(key)) return;
     clearTimeout(pushTimers[key]);
     pushTimers[key] = setTimeout(() => {
       const sanitized = stripDeviceLocalFields(key, String(rawValue));
+      // Anti-loop guard: never re-push the exact same value already in sync with server!
+      if (lastSyncedValues[key] === sanitized) return;
+      lastSyncedValues[key] = sanitized;
       fetch('/api/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -121,7 +126,7 @@
           updateSyncIndicators();
         }
       }).catch(() => {});
-    }, 90);
+    }, 450);
   }
 
   // Intercept localStorage writes transparently
@@ -138,21 +143,25 @@
     const finalStr = key === 'cineflux_state_v1' ? mergeSharedAppState(rawStr) : rawStr;
     const prevStr = localStorage.getItem(key);
 
-    if (prevStr !== finalStr) {
-      isApplyingRemote = true;
-      try {
-        rawSetItem.call(window.localStorage, key, finalStr);
-      } finally {
-        isApplyingRemote = false;
-      }
-    } else if (!forceNotify) {
+    // Record incoming value so reloading modules NEVER bounce it back to server (zero ping-pong loops!)
+    lastSyncedValues[key] = stripDeviceLocalFields(key, finalStr);
+
+    if (prevStr === finalStr && !forceNotify) {
       return;
     }
 
-    if (notify) {
-      window.dispatchEvent(new CustomEvent('cineflux:remote-sync', {
-        detail: { key, label: label || KEY_LABELS[key] || 'Plataforma sincronizada' }
-      }));
+    isApplyingRemote = true;
+    try {
+      if (prevStr !== finalStr) {
+        rawSetItem.call(window.localStorage, key, finalStr);
+      }
+      if (notify) {
+        window.dispatchEvent(new CustomEvent('cineflux:remote-sync', {
+          detail: { key, label: label || KEY_LABELS[key] || 'Plataforma sincronizada' }
+        }));
+      }
+    } finally {
+      isApplyingRemote = false;
     }
   }
 

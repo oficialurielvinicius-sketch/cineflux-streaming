@@ -1937,24 +1937,34 @@
       window.open(`https://wa.me/?text=${msg}`, '_blank', 'noopener');
     });
 
-    // Live Real-Time Remote Sync Handler (100% silent in background — never interrupts TV/Mobile playback!)
-    window.addEventListener('cineflux:remote-sync', () => {
-      loadState();
-      window.CineFluxStudio?.reloadFromStorage?.();
-      window.CineFluxAuth?.reloadFromStorage?.();
-      window.CineFluxBilling?.reloadFromStorage?.();
-      window.CineFluxFeatures?.reloadFromStorage?.();
-      window.CineFluxAdmin?.reloadFromStorage?.();
+    // Live Real-Time Remote Sync Handler (100% silent & selective — zero screen flicker, zero loops!)
+    window.addEventListener('cineflux:remote-sync', (ev) => {
+      const key = (ev.detail && ev.detail.key) || '*';
+      const isCatalogChange = key === '*' || key === 'cineflux_custom_titles_v1' || key === 'cineflux_admin_config_v1';
 
-      rebuildCatalog();
-      renderProfiles();
-      if (!window.CineFluxPlayer || !window.CineFluxPlayer.isOpen()) {
-        renderCurrentView(false);
-        if (appState.modalItemId) {
-          const refreshed = findItem(appState.modalItemId);
-          if (refreshed) renderDetailModal(refreshed);
-          else closeDetailModal();
+      if (key === '*' || key === 'cineflux_state_v1') loadState();
+      if (key === '*' || key === 'cineflux_accounts_v1') window.CineFluxAuth?.reloadFromStorage?.();
+      if (key === '*' || key === 'cineflux_billing_v1') window.CineFluxBilling?.reloadFromStorage?.();
+      if (key === '*' || key === 'cineflux_comments_v1' || key === 'cineflux_reports_v1' || key === 'cineflux_parental_v1' || key === 'cineflux_devices_v1' || key === 'cineflux_referral_v1') {
+        window.CineFluxFeatures?.reloadFromStorage?.();
+      }
+      if (key === '*' || key === 'cineflux_admin_config_v1') window.CineFluxAdmin?.reloadFromStorage?.();
+
+      if (isCatalogChange) {
+        if (key === 'cineflux_custom_titles_v1' || key === '*') {
+          window.CineFluxStudio?.reloadFromStorage?.();
         }
+        rebuildCatalog();
+        if (!window.CineFluxPlayer || !window.CineFluxPlayer.isOpen()) {
+          renderCurrentView(false);
+          if (appState.modalItemId) {
+            const refreshed = findItem(appState.modalItemId);
+            if (refreshed) renderDetailModal(refreshed);
+            else closeDetailModal();
+          }
+        }
+      } else if (key === 'cineflux_state_v1') {
+        renderProfiles();
       }
     });
 
