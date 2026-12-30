@@ -69,6 +69,7 @@ async function proxyGdriveRawHttp(req, res, fileId, contentType = 'video/mp4') {
     });
     const upCt = String(upstream.headers.get('content-type') || '').toLowerCase();
     if (upstream.status >= 400 || upCt.includes('text/html')) {
+      imdbCache.delete(`gdrive:${fileId}`);
       res.writeHead(429, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Google Drive indisponível ou limite de cota excedido para este arquivo.');
       return;

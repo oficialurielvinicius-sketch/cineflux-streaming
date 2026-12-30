@@ -26,6 +26,7 @@ window.CineFluxPlayer = (function () {
     idleTimer: null,
     nextDismissed: false,
     isLandscapeForced: false,
+    activeGdriveId: '',
     gdriveRemux: null, // { id, durationSec, offsetSec, compat, sid, seekTimer, hevcCheckTimer }
     onProgressSave: null,
     onClose: null
@@ -521,6 +522,55 @@ window.CineFluxPlayer = (function () {
     return null;
   }
 
+  function extractUniversalEmbedUrl(url) {
+    if (!url) return null;
+    const raw = String(url).trim();
+    // Accept pasted <iframe src="..."> HTML directly
+    const iframeMatch = raw.match(/<iframe[^>]+src=["']([^"']+)["']/i);
+    if (iframeMatch && iframeMatch[1]) return iframeMatch[1];
+    // Vimeo URL -> embed
+    const vimeo = raw.match(/vimeo\.com\/(?:video\/)?(\d{6,})/);
+    if (vimeo && vimeo[1]) return `https://player.vimeo.com/video/${vimeo[1]}?autoplay=1`;
+    // Recognized embed player URLs (Bunny Stream, OK.ru, Streamwish, Filemoon, Dood, MixDrop, Vidoza, Rumble)
+    if (/iframe\.mediadelivery\.net|player\.vimeo\.com|ok\.ru\/videoembed|\/embed\/|\/e\/[A-Za-z0-9_-]{6,}/i.test(raw) && !/\.(mp4|webm|m3u8|mkv)(\?|$)/i.test(raw)) {
+      return raw;
+    }
+    return null;
+  }
+
+  function openEmbedIframe(embedUrl, title, badgeLabel = '') {
+    if (!dom.ytFrameWrap) return false;
+    state.isYoutubeMode = true;
+    state.isFallbackMode = false;
+    if (state.gdriveRemux) {
+      clearTimeout(state.gdriveRemux.seekTimer);
+      clearTimeout(state.gdriveRemux.hevcCheckTimer);
+      state.gdriveRemux = null;
+    }
+    dom.video.pause();
+    dom.video.removeAttribute('src');
+    dom.video.hidden = true;
+    dom.canvas.hidden = true;
+    dom.loader.hidden = true;
+    dom.hudBottom.hidden = true;
+    dom.ytFrameWrap.hidden = false;
+    if (badgeLabel && dom.audioBadge) dom.audioBadge.textContent = badgeLabel;
+    const safeTitle = String(title || 'Vídeo').replace(/"/g, '&quot;');
+    dom.ytFrameWrap.innerHTML = `<iframe src="${embedUrl}" title="${safeTitle}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
+    dom.stage.classList.remove('controls-hidden');
+    return true;
+  }
+
+  function fallbackToGoogleDriveOfficialPlayer(gdriveId, reasonToast = '') {
+    if (!gdriveId || !state.isOpen) return false;
+    if (reasonToast) window.CineFluxToast?.(reasonToast);
+    return openEmbedIframe(
+      `https://drive.google.com/file/d/${encodeURIComponent(gdriveId)}/preview`,
+      state.item ? state.item.title : 'Vídeo',
+      '☁ GOOGLE DRIVE'
+    );
+  }
+
   function open(item, options = {}) {
     if (!dom.overlay) cacheDom();
     state.item = item;
@@ -533,6 +583,7 @@ window.CineFluxPlayer = (function () {
     state.isOpen = true;
     state.isFallbackMode = false;
     state.isYoutubeMode = false;
+    state.activeGdriveId = '';
     if (state.gdriveRemux) {
       clearTimeout(state.gdriveRemux.seekTimer);
       clearTimeout(state.gdriveRemux.hevcCheckTimer);
@@ -570,17 +621,16 @@ window.CineFluxPlayer = (function () {
     const streamUrl = (episode && episode.videoUrl) || item.videoUrl;
     const ytId = extractYoutubeId(streamUrl);
     const gdriveId = extractGoogleDriveId(streamUrl);
+    const universalEmbed = (!ytId && !gdriveId) ? extractUniversalEmbedUrl(streamUrl) : null;
+    state.activeGdriveId = gdriveId || '';
 
     if (ytId && dom.ytFrameWrap) {
-      state.isYoutubeMode = true;
-      dom.video.pause();
-      dom.video.hidden = true;
-      dom.canvas.hidden = true;
-      dom.loader.hidden = true;
-      dom.hudBottom.hidden = true;
-      dom.ytFrameWrap.hidden = false;
-      dom.ytFrameWrap.innerHTML = `<iframe src="https://www.youtube.com/embed/${ytId}?autoplay=1&rel=0&modestbranding=1" title="${item.title}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
-      dom.stage.classList.remove('controls-hidden');
+      openEmbedIframe(`https://www.youtube.com/embed/${ytId}?autoplay=1&rel=0&modestbranding=1`, item.title, 'YOUTUBE');
+      return;
+    }
+
+    if (universalEmbed && dom.ytFrameWrap) {
+      openEmbedIframe(universalEmbed, item.title, 'STREAM EMBED');
       return;
     }
 
@@ -598,8 +648,12 @@ window.CineFluxPlayer = (function () {
     const startTime = options.startTime || 0;
     const isHttpOrigin = (window.location.protocol === 'http:' || window.location.protocol === 'https:') && window.location.hostname !== 'cineflux.local';
 
-    // Direct Google Drive Streaming via Server Proxy (NO Google Drive iframe, NO "Processando", NO "Download" button!)
-    if (gdriveId && isHttpOrigin) {
+    // Google Drive Streaming: tries native CINEFLUX player first; if Google Drive hits direct-download quota, switches seamlessly to Google's official streaming player!
+    if (gdriveId) {
+      if (!isHttpOrigin) {
+        fallbackToGoogleDriveOfficialPlayer(gdriveId);
+        return;
+      }
       dom.audioBadge.textContent = '☁ GOOGLE DRIVE';
       const sid = `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
       fetch(`/api/gdrive-info?id=${encodeURIComponent(gdriveId)}`, { cache: 'no-store' })
@@ -607,9 +661,11 @@ window.CineFluxPlayer = (function () {
         .then((info) => {
           if (!state.isOpen) return;
           if (!info || !info.ok) {
-            dom.loader.hidden = true;
-            window.CineFluxToast?.(info && info.error ? info.error : 'Não foi possível abrir o vídeo do Google Drive.');
-            startFallbackEngine(startTime);
+            if (info && info.quotaExceeded) {
+              fallbackToGoogleDriveOfficialPlayer(gdriveId, '☁ Google Drive atingiu limite direto — abrindo no player oficial da nuvem!');
+              return;
+            }
+            fallbackToGoogleDriveOfficialPlayer(gdriveId, (info && info.error) || 'Abrindo no player oficial do Google Drive...');
             return;
           }
 
@@ -631,12 +687,12 @@ window.CineFluxPlayer = (function () {
             startVideoElement(buildGdriveRemuxSrc(state.gdriveRemux), 0, 18000, true);
           } else {
             // Instant zero-CPU direct HTTP 206 Byte-Range stream for MP4 / WebM!
-            startVideoElement(`/api/gdrive-stream?id=${encodeURIComponent(gdriveId)}&mode=direct`, startTime, 12000, false);
+            startVideoElement(`/api/gdrive-stream?id=${encodeURIComponent(gdriveId)}&mode=direct`, startTime, 10000, false);
           }
         })
         .catch(() => {
           if (!state.isOpen) return;
-          startVideoElement(`/api/gdrive-stream?id=${encodeURIComponent(gdriveId)}&mode=direct`, startTime, 12000, false);
+          fallbackToGoogleDriveOfficialPlayer(gdriveId, 'Abrindo no player oficial do Google Drive...');
         });
       resetIdleTimer();
       return;
@@ -658,6 +714,10 @@ window.CineFluxPlayer = (function () {
         if (isRemux && state.gdriveRemux && !state.gdriveRemux.compat) {
           window.CineFluxToast?.('Otimizando vídeo para este navegador...');
           reloadGdriveRemuxAt(state.gdriveRemux.offsetSec, 'h264');
+          return;
+        }
+        if (state.activeGdriveId) {
+          fallbackToGoogleDriveOfficialPlayer(state.activeGdriveId, '☁ Abrindo no player oficial do Google Drive...');
           return;
         }
         startFallbackEngine(seekStart);
@@ -692,12 +752,22 @@ window.CineFluxPlayer = (function () {
     };
 
     dom.video.onerror = () => {
-      if (settled) return;
+      if (settled) {
+        // Mid-playback quota/network error on Google Drive -> switch seamlessly to official Drive streaming player!
+        if (state.isOpen && state.activeGdriveId && !state.isYoutubeMode) {
+          fallbackToGoogleDriveOfficialPlayer(state.activeGdriveId, '☁ Google Drive limitou o stream direto — continuando no player oficial da nuvem!');
+        }
+        return;
+      }
       settled = true;
       clearTimeout(fallbackTimeout);
       if (isRemux && state.gdriveRemux && !state.gdriveRemux.compat) {
         window.CineFluxToast?.('Convertendo ao vivo para H.264 compatível...');
         reloadGdriveRemuxAt(state.gdriveRemux.offsetSec, 'h264');
+        return;
+      }
+      if (state.activeGdriveId) {
+        fallbackToGoogleDriveOfficialPlayer(state.activeGdriveId, '☁ Google Drive atingiu limite direto — abrindo no player oficial da nuvem!');
         return;
       }
       startFallbackEngine(seekStart);
