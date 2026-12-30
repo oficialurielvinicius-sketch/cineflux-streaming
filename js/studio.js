@@ -204,6 +204,8 @@ window.CineFluxStudio = (function () {
     dom.audioLeg = document.getElementById('media-audio-leg');
     dom.flagHero = document.getElementById('media-flag-hero');
     dom.flagNew = document.getElementById('media-flag-new');
+    dom.legalBox = document.getElementById('studio-legal-box');
+    dom.legalTerms = document.getElementById('media-legal-terms');
 
     dom.genreChips = document.getElementById('studio-genre-chips');
     dom.hubChips = document.getElementById('studio-hub-chips');
@@ -729,6 +731,8 @@ window.CineFluxStudio = (function () {
     dom.audioLeg.checked = true;
     dom.flagNew.checked = true;
     dom.flagHero.checked = false;
+    if (dom.legalTerms) dom.legalTerms.checked = false;
+    if (dom.legalBox) dom.legalBox.classList.remove('is-error');
     dom.videoFileHint.textContent = '';
     if (dom.transcodeBox) dom.transcodeBox.hidden = true;
     if (dom.transcodeFill) dom.transcodeFill.style.width = '0%';
@@ -786,6 +790,8 @@ window.CineFluxStudio = (function () {
     dom.audioLeg.checked = (item.audio || []).includes('Legendado');
     dom.flagHero.checked = !!item.featured;
     dom.flagNew.checked = !!item.isNew;
+    if (dom.legalTerms) dom.legalTerms.checked = false;
+    if (dom.legalBox) dom.legalBox.classList.remove('is-error');
     dom.formError.hidden = true;
 
     dom.formHeading.textContent = `Editar: ${item.title}`;
@@ -811,6 +817,18 @@ window.CineFluxStudio = (function () {
       dom.formError.hidden = false;
       return;
     }
+
+    if (dom.legalTerms && !dom.legalTerms.checked) {
+      dom.formError.textContent = 'Obrigatório: marque a caixa do Termo de Responsabilidade e Direitos Autorais para publicar este conteúdo.';
+      dom.formError.hidden = false;
+      if (dom.legalBox) {
+        dom.legalBox.classList.add('is-error');
+        dom.legalBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      dom.legalTerms.focus();
+      return;
+    }
+    if (dom.legalBox) dom.legalBox.classList.remove('is-error');
 
     const year = parseInt(dom.year.value, 10) || 2026;
     const score = Math.min(10, Math.max(1, parseFloat(dom.score.value) || 8.8));
@@ -867,6 +885,7 @@ window.CineFluxStudio = (function () {
       id,
       isCustom: true,
       isAnonymous: true,
+      termsAccepted: true,
       anonKeyHash,
       imdbId: state.imdbId || (existingItem ? existingItem.imdbId : '') || '',
       imdbRating: state.imdbRating || (existingItem ? existingItem.imdbRating : null) || null,
@@ -1413,6 +1432,14 @@ window.CineFluxStudio = (function () {
 
     dom.form.addEventListener('submit', handleFormSubmit);
     dom.btnCancelEdit.addEventListener('click', resetForm);
+    dom.legalTerms?.addEventListener('change', () => {
+      if (dom.legalTerms.checked) {
+        dom.legalBox?.classList.remove('is-error');
+        if (dom.formError && dom.formError.textContent.includes('Termo de Responsabilidade')) {
+          dom.formError.hidden = true;
+        }
+      }
+    });
 
     // Manage list actions
     dom.manageList.addEventListener('click', (e) => {
