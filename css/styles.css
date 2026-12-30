@@ -2813,6 +2813,265 @@ input:-webkit-autofill:focus {
   color: var(--text-secondary);
 }
 
+/* IMDb Automatic Lookup & Authentic Gold IMDb Badges */
+.label-imdb-hint {
+  font-weight: 500;
+  color: #fbbf24;
+  font-size: 0.76rem;
+}
+
+.studio-title-field-wrap {
+  position: relative;
+}
+
+.studio-title-input-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+.studio-title-input-row .text-input {
+  flex: 1;
+  min-width: 0;
+}
+.studio-imdb-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+  border-color: rgba(245, 197, 24, 0.45);
+  color: #fde047;
+}
+.studio-imdb-btn:hover {
+  background: rgba(245, 197, 24, 0.18);
+  border-color: #f5c518;
+}
+
+.imdb-badge-gold {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #f5c518;
+  color: #0b0c10 !important;
+  font-family: var(--font-display);
+  font-size: 0.76rem;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  line-height: 1.35;
+  white-space: nowrap;
+  text-decoration: none;
+  box-shadow: 0 2px 10px rgba(245, 197, 24, 0.28);
+}
+
+.imdb-card-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(245, 197, 24, 0.94);
+  color: #0b0c10;
+  font-family: var(--font-display);
+  font-size: 0.64rem;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.studio-imdb-bar {
+  margin-top: 7px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: rgba(245, 197, 24, 0.08);
+  border: 1px solid rgba(245, 197, 24, 0.28);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+}
+
+.imdb-status-loading {
+  color: #fde68a;
+  font-weight: 600;
+}
+.imdb-status-muted {
+  color: var(--text-muted);
+}
+.imdb-matched-meta {
+  color: var(--text-secondary);
+  flex: 1;
+  min-width: 140px;
+}
+.imdb-use-orig-btn {
+  color: #fde047;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.imdb-ext-link {
+  color: #fde047;
+  font-weight: 700;
+  font-size: 0.75rem;
+  text-decoration: none;
+}
+.imdb-ext-link:hover {
+  text-decoration: underline;
+}
+
+.studio-imdb-dropdown {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 45;
+  background: #121524;
+  border: 1px solid rgba(245, 197, 24, 0.34);
+  border-radius: 13px;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.82);
+  overflow: hidden;
+  max-height: 310px;
+  overflow-y: auto;
+}
+
+.imdb-drop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 12px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #fde68a;
+  background: rgba(245, 197, 24, 0.09);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+.imdb-drop-close {
+  color: var(--text-muted);
+  font-size: 0.84rem;
+  padding: 2px 6px;
+}
+
+.imdb-sug-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  text-align: left;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  transition: background 140ms ease;
+}
+.imdb-sug-item:last-child {
+  border-bottom: none;
+}
+.imdb-sug-item:hover,
+.imdb-sug-item.is-selected {
+  background: rgba(245, 197, 24, 0.12);
+}
+
+.imdb-sug-thumb {
+  width: 34px;
+  height: 50px;
+  border-radius: 6px;
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.06);
+  flex-shrink: 0;
+}
+.imdb-sug-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.imdb-sug-info strong {
+  font-size: 0.85rem;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.imdb-sug-info span {
+  font-size: 0.73rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* CSS 90-degree Landscape Cinema Fallback when OS blocks hardware orientation lock */
+.player-overlay.force-landscape-css {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 100vh;
+  width: 100dvh;
+  height: 100vw;
+  right: auto;
+  bottom: auto;
+  transform: translate(-50%, -50%) rotate(90deg);
+  transform-origin: center center;
+}
+.player-overlay.force-landscape-css .player-stage {
+  width: 100%;
+  height: 100%;
+}
+
+/* Video Upload + Automatic Lightweight MP4 Transcode Progress UI */
+.studio-video-upload-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.studio-preset-select {
+  height: 36px;
+  font-size: 0.78rem;
+  min-width: 195px;
+}
+
+.studio-transcode-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(124, 58, 237, 0.12);
+  border: 1px solid rgba(167, 139, 250, 0.34);
+}
+.studio-transcode-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.78rem;
+  color: #e9d5ff;
+  margin-bottom: 6px;
+}
+.studio-transcode-bar {
+  height: 7px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+.studio-transcode-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #e50914, #9333ea, #22c55e);
+  transition: width 220ms ease;
+}
+
+.studio-server-info-strip {
+  margin-top: 8px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+.studio-server-info-strip strong {
+  color: #86efac;
+}
+
 .owner-lock-pill {
   display: inline-flex;
   align-items: center;

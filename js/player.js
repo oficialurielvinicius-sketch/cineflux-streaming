@@ -25,9 +25,94 @@ window.CineFluxPlayer = (function () {
     speed: 1,
     idleTimer: null,
     nextDismissed: false,
+    isLandscapeForced: false,
     onProgressSave: null,
     onClose: null
   };
+
+  function isMobileDevice() {
+    return Boolean(
+      window.CineFluxNative ||
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
+      (window.matchMedia && window.matchMedia('(max-width: 920px)').matches && 'ontouchstart' in window)
+    );
+  }
+
+  function updateRotateButtonsUI() {
+    const label = state.isLandscapeForced ? '📱 Vertical' : '🔄 Horizontal';
+    if (dom.btnRotateScreen) dom.btnRotateScreen.textContent = label;
+    if (dom.btnRotateTop) dom.btnRotateTop.textContent = state.isLandscapeForced ? '📱 Vertical' : '🔄 Girar';
+  }
+
+  async function enterLandscapeMode(fromUserGesture = false) {
+    state.isLandscapeForced = true;
+    updateRotateButtonsUI();
+
+    // 1. Native Android APK v2.1.0+ bridge (instant hardware sensor landscape + immersive fullscreen)
+    if (window.CineFluxNative && typeof window.CineFluxNative.setOrientation === 'function') {
+      try {
+        window.CineFluxNative.setOrientation('landscape');
+        dom.overlay?.classList.remove('force-landscape-css');
+        return;
+      } catch {}
+    }
+
+    // 2. Standard Fullscreen + Screen Orientation API (works on Mobile Chrome, PWA & triggers APK v2.0.0 WebChromeClient.onShowCustomView!)
+    let hardwareLocked = false;
+    try {
+      if (!document.fullscreenElement && dom.stage && dom.stage.requestFullscreen) {
+        await dom.stage.requestFullscreen();
+      }
+    } catch {}
+
+    try {
+      if (screen.orientation && typeof screen.orientation.lock === 'function') {
+        await screen.orientation.lock('landscape');
+        hardwareLocked = true;
+      }
+    } catch {}
+
+    // 3. Universal CSS 90° Cinema Fallback if user explicitly tapped Rotate and OS/WebView refused hardware lock
+    if (!hardwareLocked && fromUserGesture && window.innerHeight > window.innerWidth) {
+      setTimeout(() => {
+        if (state.isOpen && state.isLandscapeForced && window.innerHeight > window.innerWidth) {
+          dom.overlay?.classList.add('force-landscape-css');
+        }
+      }, 280);
+    }
+  }
+
+  function exitLandscapeMode(keepOpen = false) {
+    state.isLandscapeForced = false;
+    updateRotateButtonsUI();
+    dom.overlay?.classList.remove('force-landscape-css');
+
+    if (window.CineFluxNative && typeof window.CineFluxNative.setOrientation === 'function') {
+      try {
+        window.CineFluxNative.setOrientation(keepOpen ? 'portrait' : 'auto');
+      } catch {}
+    }
+    try {
+      if (screen.orientation && typeof screen.orientation.unlock === 'function') {
+        screen.orientation.unlock();
+      }
+    } catch {}
+    if (!keepOpen && document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  }
+
+  function toggleLandscapeRotation() {
+    if (state.isLandscapeForced) {
+      exitLandscapeMode(true);
+      if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+      window.CineFluxToast?.('📱 Tela na vertical');
+    } else {
+      enterLandscapeMode(true);
+      window.CineFluxToast?.('📺 Tela deitada na horizontal');
+    }
+    resetIdleTimer();
+  }
 
   function cacheDom() {
     dom.overlay = document.getElementById('video-player-overlay');
@@ -50,6 +135,7 @@ window.CineFluxPlayer = (function () {
     dom.titleSub = document.getElementById('player-title-sub');
     dom.qualityBadge = document.getElementById('player-quality-badge');
     dom.audioBadge = document.getElementById('player-audio-badge');
+    dom.btnRotateTop = document.getElementById('btn-player-rotate-top');
     dom.btnReport = document.getElementById('btn-player-report');
 
     dom.progressWrap = document.getElementById('player-progress-wrap');
@@ -77,6 +163,7 @@ window.CineFluxPlayer = (function () {
     dom.menuQuality = document.getElementById('menu-player-quality');
     dom.labelQuality = document.getElementById('label-current-quality');
     dom.labelSpeed = document.getElementById('label-current-speed');
+    dom.btnRotateScreen = document.getElementById('btn-rotate-screen');
     dom.btnFullscreen = document.getElementById('btn-fullscreen');
 
     dom.epDrawer = document.getElementById('player-episodes-drawer');
@@ -421,6 +508,14 @@ window.CineFluxPlayer = (function () {
     dom.overlay.hidden = false;
     document.body.classList.add('no-scroll');
 
+    // Automatically rotate to horizontal cinema mode on mobile phones & Android APK!
+    if (isMobileDevice()) {
+      enterLandscapeMode(false);
+    } else {
+      state.isLandscapeForced = false;
+      updateRotateButtonsUI();
+    }
+
     const streamUrl = (episode && episode.videoUrl) || item.videoUrl;
     const ytId = extractYoutubeId(streamUrl);
 
@@ -508,9 +603,7 @@ window.CineFluxPlayer = (function () {
     dom.video.removeAttribute('src');
     dom.video.load();
 
-    if (document.fullscreenElement) {
-      document.exitFullscreen().catch(() => {});
-    }
+    exitLandscapeMode(false);
 
     dom.overlay.hidden = true;
     document.body.classList.remove('no-scroll');
@@ -523,6 +616,14 @@ window.CineFluxPlayer = (function () {
     state.onClose = callbacks.onClose;
 
     dom.btnBack.addEventListener('click', close);
+    dom.btnRotateTop?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleLandscapeRotation();
+    });
+    dom.btnRotateScreen?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleLandscapeRotation();
+    });
     dom.btnReport?.addEventListener('click', (e) => {
       e.stopPropagation();
       if (state.item && window.CineFluxFeatures) {
@@ -612,6 +713,21 @@ window.CineFluxPlayer = (function () {
     });
     window.addEventListener('mouseup', () => { dragging = false; });
 
+    // Touch timeline scrubbing for mobile phones in horizontal/vertical playback
+    dom.progressWrap.addEventListener('touchstart', (e) => {
+      if (!e.touches || !e.touches[0]) return;
+      dragging = true;
+      const { sec } = calcTimeFromClientX(e.touches[0].clientX);
+      seekTo(sec);
+      resetIdleTimer();
+    }, { passive: true });
+    dom.progressWrap.addEventListener('touchmove', (e) => {
+      if (!dragging || !e.touches || !e.touches[0]) return;
+      const { sec } = calcTimeFromClientX(e.touches[0].clientX);
+      seekTo(sec);
+    }, { passive: true });
+    window.addEventListener('touchend', () => { dragging = false; });
+
     // Volume & Mute
     const syncMuteUI = () => {
       const muted = dom.video.muted || dom.video.volume === 0;
@@ -687,12 +803,23 @@ window.CineFluxPlayer = (function () {
       open(state.item, { seasonNum: state.seasonNum, episodeNum: epNum });
     });
 
-    // Fullscreen
+    // Fullscreen (also engages horizontal landscape on mobile!)
     dom.btnFullscreen.addEventListener('click', () => {
+      if (isMobileDevice()) {
+        toggleLandscapeRotation();
+        return;
+      }
       if (!document.fullscreenElement) {
         dom.stage.requestFullscreen?.().catch(() => {});
       } else {
         document.exitFullscreen?.().catch(() => {});
+      }
+    });
+
+    // If hardware rotation succeeds natively, remove CSS fallback rotation automatically
+    window.addEventListener('resize', () => {
+      if (state.isOpen && window.innerWidth > window.innerHeight && dom.overlay?.classList.contains('force-landscape-css')) {
+        dom.overlay.classList.remove('force-landscape-css');
       }
     });
 

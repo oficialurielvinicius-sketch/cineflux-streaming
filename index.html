@@ -602,10 +602,15 @@
               <button class="method-btn" data-media-type="anime" type="button">⚔️ Anime</button>
             </div>
 
-            <!-- Title & Basic Metadata -->
-            <div class="form-field">
-              <label for="media-title">Nome do Título *</label>
-              <input id="media-title" type="text" class="text-input" placeholder="Ex: Interestelar, Stranger Things, Solo Leveling..." required>
+            <!-- Title & Basic Metadata (with Instant IMDb Rating & PT-BR Synopsis Auto-Fill) -->
+            <div class="form-field studio-title-field-wrap">
+              <label for="media-title">Nome do Título * <span class="label-imdb-hint">· busca nota IMDb e sinopse automaticamente</span></label>
+              <div class="studio-title-input-row">
+                <input id="media-title" type="text" class="text-input" autocomplete="off" placeholder="Ex: Interestelar, Breaking Bad, Cidade de Deus, Solo Leveling..." required>
+                <button id="btn-imdb-lookup" class="btn btn-glass btn-sm studio-imdb-btn" type="button" title="Buscar nota IMDb e sinopse agora">🔍 IMDb</button>
+              </div>
+              <div id="studio-imdb-bar" class="studio-imdb-bar" hidden></div>
+              <div id="studio-imdb-dropdown" class="studio-imdb-dropdown" role="listbox" aria-label="Sugestões do IMDb" hidden></div>
             </div>
 
             <div class="studio-grid-4">
@@ -614,7 +619,7 @@
                 <input id="media-year" type="number" class="text-input" value="2026" min="1920" max="2035">
               </div>
               <div class="form-field">
-                <label for="media-score">Nota (0–10)</label>
+                <label for="media-score">Nota IMDb (0–10)</label>
                 <input id="media-score" type="number" class="text-input" value="9.0" min="1" max="10" step="0.1">
               </div>
               <div class="form-field">
@@ -706,19 +711,34 @@
               </div>
             </div>
 
-            <!-- Video Source (MP4 / YouTube / Local PC File) -->
+            <!-- Video Source (MP4 Auto-Converter Server / Direct Link / YouTube) -->
             <div class="studio-media-box">
               <div class="form-field">
-                <label for="media-video-url">Link do Filme / Trailer (MP4 direto ou Link do YouTube)</label>
-                <input id="media-video-url" type="url" class="text-input" placeholder="https://youtu.be/... ou https://servidor.com/filme.mp4">
+                <label for="media-video-url">Link do Filme / Trailer (MP4, Link Externo ou YouTube)</label>
+                <input id="media-video-url" type="text" class="text-input" placeholder="/media/vid-...mp4, https://youtu.be/... ou link .mp4">
               </div>
-              <div class="studio-video-local-row">
+              <div class="studio-video-upload-controls">
                 <label class="file-upload-pill">
-                  <span>🎥 Ou selecionar arquivo de vídeo do PC (.MP4 / .WEBM)</span>
-                  <input id="media-video-file" type="file" accept="video/*" hidden>
+                  <span>🎥 Enviar vídeo e converter para MP4 leve (.MKV, .MOV, .AVI, .MP4...)</span>
+                  <input id="media-video-file" type="file" accept="video/*,.mkv,.avi,.mov,.flv,.wmv,.ts,.webm,.mp4,.m4v" hidden>
                 </label>
-                <span id="media-video-file-hint" class="video-file-hint"></span>
+                <select id="media-mp4-preset" class="filter-select studio-preset-select" title="Qualidade de compressão do MP4">
+                  <option value="720p" selected>⚡ MP4 Leve 720p (Recomendado)</option>
+                  <option value="480p">📱 MP4 Ultra Leve 480p (4G)</option>
+                  <option value="1080p">🎬 MP4 HD 1080p Otimizado</option>
+                </select>
               </div>
+              <div id="studio-transcode-box" class="studio-transcode-box" hidden>
+                <div class="studio-transcode-head">
+                  <span id="studio-transcode-label">Enviando vídeo...</span>
+                  <strong id="studio-transcode-pct">0%</strong>
+                </div>
+                <div class="studio-transcode-bar">
+                  <div id="studio-transcode-fill" class="studio-transcode-fill" style="width:0%"></div>
+                </div>
+              </div>
+              <span id="media-video-file-hint" class="video-file-hint"></span>
+              <div id="studio-video-server-info" class="studio-server-info-strip"></div>
             </div>
 
             <!-- Synopsis -->
@@ -1267,6 +1287,7 @@
           <span id="player-title-sub" class="player-title-sub"></span>
         </div>
         <div class="player-top-badges">
+          <button id="btn-player-rotate-top" class="player-ctrl-btn player-pill-btn" type="button" title="Deitar tela na horizontal / vertical">🔄 Girar</button>
           <button id="btn-player-report" class="player-ctrl-btn player-pill-btn" type="button" title="Reportar erro no vídeo/áudio/legenda">⚠ Reportar</button>
           <span id="player-quality-badge" class="tech-badge tech-4k">4K UHD</span>
           <span id="player-audio-badge" class="tech-badge">DUB PT-BR</span>
@@ -1374,6 +1395,11 @@
                 </div>
               </div>
             </div>
+
+            <!-- Rotate Screen (Horizontal / Vertical) -->
+            <button id="btn-rotate-screen" class="player-ctrl-btn player-pill-btn" type="button" aria-label="Deitar tela na horizontal" title="Deitar tela na horizontal / vertical">
+              🔄 Horizontal
+            </button>
 
             <!-- Fullscreen -->
             <button id="btn-fullscreen" class="player-ctrl-btn" type="button" aria-label="Tela cheia" title="Tela cheia (F)">

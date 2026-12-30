@@ -565,7 +565,9 @@
       <h1 class="hero-title">${item.title}</h1>
       <div class="hero-meta-row">
         <span class="match-score">${item.match}% relevante</span>
-        <span class="star-score">★ ${item.score}</span>
+        ${item.imdbRating
+          ? `<span class="imdb-badge-gold">IMDb ★ ${Number(item.imdbRating).toFixed(1)}</span>`
+          : `<span class="star-score">★ ${item.score}</span>`}
         <span>${item.year}</span>
         <span class="age-badge age-${item.rating}">${item.rating}</span>
         <span>${item.durationLabel}</span>
@@ -642,8 +644,9 @@
       <article class="poster-card" data-detail-id="${item.id}" tabindex="0" aria-label="${item.title}">
         <img class="poster-img" src="${item.poster}" alt="${item.title}" loading="lazy">
         <div class="poster-top-badges">
-          <div>
+          <div style="display:flex; gap:5px; align-items:center;">
             ${item.isNew ? '<span class="card-pill card-pill-new">NOVO</span>' : ''}
+            ${item.imdbRating ? `<span class="imdb-card-pill">IMDb ${Number(item.imdbRating).toFixed(1)}</span>` : ''}
           </div>
           <div style="display:flex; gap:5px;">
             <span class="card-pill card-pill-4k">${item.quality}</span>
@@ -1322,7 +1325,11 @@
         <div>
           <div class="modal-meta-strip">
             <span class="match-score">${item.match}% relevante</span>
-            <span class="star-score">★ ${item.score}</span>
+            ${item.imdbId && item.imdbRating
+              ? `<a class="imdb-badge-gold" href="https://www.imdb.com/title/${encodeURIComponent(item.imdbId)}/" target="_blank" rel="noopener" title="Abrir ficha oficial no IMDb">IMDb ★ ${Number(item.imdbRating).toFixed(1)} ↗</a>`
+              : item.imdbRating
+                ? `<span class="imdb-badge-gold">IMDb ★ ${Number(item.imdbRating).toFixed(1)}</span>`
+                : `<span class="star-score">★ ${item.score}</span>`}
             <span>${item.year}</span>
             <span class="age-badge age-${item.rating}">${item.rating}</span>
             <span>${item.durationLabel}</span>

@@ -465,3 +465,39 @@ body.is-mobile-app .carousel-arrow {
     justify-items: center;
   }
 }
+
+/* Compact Cinema HUD when phone is rotated horizontally (landscape) */
+@media (orientation: landscape) and (max-height: 540px) {
+  .player-hud-top {
+    padding: 10px 18px 16px;
+  }
+  .player-hud-bottom {
+    padding: 16px 18px 10px;
+    gap: 8px;
+  }
+  .player-title-main {
+    font-size: 0.96rem;
+  }
+  .player-title-sub {
+    font-size: 0.72rem;
+  }
+  .player-controls-row {
+    gap: 6px;
+    flex-wrap: nowrap;
+  }
+  .player-volume-group {
+    display: none;
+  }
+  .player-pill-btn {
+    padding: 5px 9px;
+    font-size: 0.72rem;
+  }
+  .player-subtitle-box {
+    bottom: 68px;
+    font-size: 0.95rem;
+  }
+  .btn-skip-intro {
+    bottom: 82px;
+    right: 18px;
+  }
+}

@@ -253,15 +253,27 @@ window.CineFluxAdmin = (function () {
     const target = rawCatalog.find((x) => x.id === id);
     const label = titleHint || (target ? target.title : id);
 
-    // If it's a custom user-posted title, permanently delete from custom titles storage
+    // If it's a custom user-posted title, permanently delete from custom titles storage (+ free uploaded MP4 file!)
     let wasCustom = Boolean(target && target.isCustom);
+    let mediaToDelete = target && target.videoUrl && String(target.videoUrl).startsWith('/media/vid-') ? target.videoUrl : '';
     try {
       const custom = JSON.parse(localStorage.getItem('cineflux_custom_titles_v1') || '[]');
-      if (custom.some((x) => x.id === id)) {
+      const foundCustom = custom.find((x) => x.id === id);
+      if (foundCustom) {
         wasCustom = true;
+        if (!mediaToDelete && foundCustom.videoUrl && String(foundCustom.videoUrl).startsWith('/media/vid-')) {
+          mediaToDelete = foundCustom.videoUrl;
+        }
         localStorage.setItem('cineflux_custom_titles_v1', JSON.stringify(custom.filter((x) => x.id !== id)));
       }
     } catch {}
+    if (mediaToDelete) {
+      fetch('/api/delete-media', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mediaUrl: mediaToDelete })
+      }).catch(() => {});
+    }
 
     // If base/TMDB title (or an Admin-edited override of a base title), also add to deletedIds so it stays deleted
     const isBaseCatalogItem = Boolean(
@@ -442,6 +454,9 @@ window.CineFluxAdmin = (function () {
 
         <div class="settings-card">
           <h3>Últimos Acessos ao Painel</h3>
+          <div id="adm-video-server-card" class="studio-server-info-strip" style="margin-top:0; margin-bottom:10px;">
+            📡 Carregando status do Servidor de Vídeos &amp; Conversor MP4...
+          </div>
           <div class="audit-mini-list">
             ${state.auditLog.slice(0, 5).map((log) => `
               <div class="audit-row">
@@ -469,6 +484,20 @@ window.CineFluxAdmin = (function () {
       recordAudit(e.target.checked ? 'Ativou instalação obrigatória do App no celular' : 'Deixou instalação do App opcional');
       window.CineFluxToast?.(e.target.checked ? '📲 Celulares agora precisam instalar o App para assistir.' : 'Instalação no celular definida como opcional.');
     });
+
+    // Populate live Video Server & FFmpeg MP4 Converter status card
+    const vsCard = document.getElementById('adm-video-server-card');
+    if (vsCard && window.location.protocol.startsWith('http') && window.location.hostname !== 'cineflux.local') {
+      fetch('/api/network', { cache: 'no-store' }).then((r) => r.ok ? r.json() : null).then((net) => {
+        if (!net || !net.videoServer) return;
+        const vs = net.videoServer;
+        const ff = vs.ffmpegAvailable ? '🟢 Conversor MP4 H.264 Ativo' : '🟡 Sem FFmpeg';
+        const hostDesc = vs.storageMode === 'render-cloud-temp'
+          ? 'Nuvem Render (/media · disco temporário no plano grátis)'
+          : `Seu PC Local (${vs.mediaFolder})`;
+        vsCard.innerHTML = `📡 <strong>${ff}</strong><br>Servidor de Vídeos: <strong>${escapeHtml(hostDesc)}</strong> · ${vs.storedVideosCount} MP4 salvos (${vs.storedVideosMB} MB)`;
+      }).catch(() => {});
+    }
   }
 
   function renderCatalogTab(snap) {

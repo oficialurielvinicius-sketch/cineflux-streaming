@@ -161,6 +161,13 @@ window.CineFluxStudio = (function () {
     localVideoBlobUrl: '',
     localVideoFileName: '',
     episodes: [],
+    imdbId: '',
+    imdbRating: null,
+    imdbOriginalTitle: '',
+    imdbSearchTimer: null,
+    imdbSearchSeq: 0,
+    imdbResults: [],
+    userEditedSynopsis: false,
     getCurrentOwner: null,
     onCatalogChange: null,
     onTitleDeleted: null
@@ -181,6 +188,9 @@ window.CineFluxStudio = (function () {
     dom.formHeading = document.getElementById('studio-form-heading');
     dom.typeBtns = document.querySelectorAll('[data-media-type]');
     dom.title = document.getElementById('media-title');
+    dom.btnImdbLookup = document.getElementById('btn-imdb-lookup');
+    dom.imdbBar = document.getElementById('studio-imdb-bar');
+    dom.imdbDropdown = document.getElementById('studio-imdb-dropdown');
     dom.year = document.getElementById('media-year');
     dom.score = document.getElementById('media-score');
     dom.rating = document.getElementById('media-rating');
@@ -206,7 +216,13 @@ window.CineFluxStudio = (function () {
 
     dom.videoUrl = document.getElementById('media-video-url');
     dom.videoFile = document.getElementById('media-video-file');
+    dom.mp4Preset = document.getElementById('media-mp4-preset');
+    dom.transcodeBox = document.getElementById('studio-transcode-box');
+    dom.transcodeLabel = document.getElementById('studio-transcode-label');
+    dom.transcodePct = document.getElementById('studio-transcode-pct');
+    dom.transcodeFill = document.getElementById('studio-transcode-fill');
     dom.videoFileHint = document.getElementById('media-video-file-hint');
+    dom.videoServerInfo = document.getElementById('studio-video-server-info');
 
     dom.episodesBlock = document.getElementById('studio-episodes-block');
     dom.episodesBuilderList = document.getElementById('studio-episodes-list');
@@ -357,7 +373,10 @@ window.CineFluxStudio = (function () {
       <div class="poster-card preview-poster-card">
         <img class="poster-img" src="${poster}" alt="${title}">
         <div class="poster-top-badges">
-          <div>${isNew ? '<span class="card-pill card-pill-new">NOVO</span>' : ''}</div>
+          <div style="display:flex; gap:5px; align-items:center;">
+            ${isNew ? '<span class="card-pill card-pill-new">NOVO</span>' : ''}
+            ${state.imdbRating ? `<span class="imdb-card-pill">IMDb ${Number(state.imdbRating).toFixed(1)}</span>` : ''}
+          </div>
           <div style="display:flex; gap:5px;">
             <span class="card-pill card-pill-4k">${quality}</span>
             ${hasDub ? '<span class="card-pill card-pill-dub">DUB</span>' : '<span class="card-pill card-pill-dub">LEG</span>'}
@@ -376,6 +395,241 @@ window.CineFluxStudio = (function () {
         </div>
       </div>
     `;
+  }
+
+  /* ========================================================================
+     AUTOMATIC IMDb RATING + PT-BR SYNOPSIS LOOKUP ENGINE
+     ======================================================================== */
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function hideImdbDropdown() {
+    if (dom.imdbDropdown) dom.imdbDropdown.hidden = true;
+  }
+
+  function renderImdbStatusBar(mode, meta = null) {
+    if (!dom.imdbBar) return;
+    if (mode === 'idle') {
+      dom.imdbBar.hidden = true;
+      dom.imdbBar.innerHTML = '';
+      return;
+    }
+    dom.imdbBar.hidden = false;
+    if (mode === 'loading') {
+      dom.imdbBar.innerHTML = `<span class="imdb-status-loading">🔍 Buscando nota do IMDb e sinopse em português...</span>`;
+      return;
+    }
+    if (mode === 'not-found') {
+      dom.imdbBar.innerHTML = `<span class="imdb-status-muted">Nenhum resultado exato no IMDb — você pode preencher manualmente.</span>`;
+      return;
+    }
+    if (mode === 'matched' && meta) {
+      const ratingText = meta.imdbRating ? Number(meta.imdbRating).toFixed(1) : 'N/A';
+      const typedNow = (dom.title.value || '').trim().toLowerCase();
+      const origDiff = meta.title && meta.title.toLowerCase() !== typedNow;
+      dom.imdbBar.innerHTML = `
+        <span class="imdb-badge-gold">IMDb ★ ${ratingText}</span>
+        <span class="imdb-matched-meta">${escapeHtml(meta.title || '')}${meta.year ? ` (${meta.year})` : ''} · Sinopse e dados preenchidos</span>
+        ${origDiff ? `<button type="button" class="text-btn imdb-use-orig-btn" data-use-imdb-title="${escapeHtml(meta.title)}">Usar "${escapeHtml(meta.title)}"</button>` : ''}
+        ${meta.imdbId ? `<a class="imdb-ext-link" href="https://www.imdb.com/title/${encodeURIComponent(meta.imdbId)}/" target="_blank" rel="noopener">IMDb ↗</a>` : ''}
+      `;
+    }
+  }
+
+  function renderImdbDropdown(results) {
+    if (!dom.imdbDropdown) return;
+    state.imdbResults = results || [];
+    if (!state.imdbResults.length) {
+      dom.imdbDropdown.hidden = true;
+      dom.imdbDropdown.innerHTML = '';
+      return;
+    }
+    dom.imdbDropdown.innerHTML = `
+      <div class="imdb-drop-head">
+        <span>Resultados reais do IMDb (clique para trocar)</span>
+        <button type="button" class="imdb-drop-close" data-close-imdb-drop="1" aria-label="Fechar sugestões">✕</button>
+      </div>
+      ${state.imdbResults.map((r) => {
+        const tLabel = r.type === 'anime' ? 'Anime' : r.type === 'series' ? 'Série' : 'Filme';
+        const active = r.imdbId === state.imdbId ? 'is-selected' : '';
+        return `
+          <button type="button" class="imdb-sug-item ${active}" data-pick-imdb-id="${escapeHtml(r.imdbId)}" data-pick-imdb-type="${escapeHtml(r.type)}">
+            <img class="imdb-sug-thumb" src="${escapeHtml(r.poster || '')}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">
+            <div class="imdb-sug-info">
+              <strong>${escapeHtml(r.title)}</strong>
+              <span>${r.year || ''} · ${tLabel}${r.stars ? ` · ${escapeHtml(r.stars)}` : ''}</span>
+            </div>
+            ${r.imdbRating ? `<span class="imdb-badge-gold">IMDb ★ ${Number(r.imdbRating).toFixed(1)}</span>` : '<span class="tech-badge">IMDb</span>'}
+          </button>
+        `;
+      }).join('')}
+    `;
+    dom.imdbDropdown.hidden = false;
+  }
+
+  async function fetchImdbSearchResults(query) {
+    const isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+    const isOfflineVirtual = window.location.hostname === 'cineflux.local';
+    if (isHttp && !isOfflineVirtual) {
+      try {
+        const r = await fetch(`/api/imdb/search?q=${encodeURIComponent(query)}`, { cache: 'no-store' });
+        if (r.ok) {
+          const json = await r.json();
+          if (json && Array.isArray(json.results)) return json.results;
+        }
+      } catch {}
+    }
+    // Direct browser CORS fallback via Cinemeta CDN
+    try {
+      const [mRes, sRes] = await Promise.all([
+        fetch(`https://v3-cinemeta.strem.io/catalog/movie/top/search=${encodeURIComponent(query)}.json`).then((r) => r.ok ? r.json() : null).catch(() => null),
+        fetch(`https://v3-cinemeta.strem.io/catalog/series/top/search=${encodeURIComponent(query)}.json`).then((r) => r.ok ? r.json() : null).catch(() => null)
+      ]);
+      const raw = [...((mRes && mRes.metas) || []), ...((sRes && sRes.metas) || [])].slice(0, 5);
+      return raw.map((m) => ({
+        imdbId: m.imdb_id || m.id,
+        title: m.name,
+        year: parseInt(String(m.releaseInfo || '').slice(0, 4), 10) || 2026,
+        type: m.type === 'series' ? 'series' : 'movie',
+        imdbRating: m.imdbRating ? parseFloat(m.imdbRating) : null,
+        poster: m.poster || '',
+        backdrop: m.background || '',
+        stars: ''
+      }));
+    } catch {
+      return [];
+    }
+  }
+
+  async function fetchImdbMeta(imdbId, type) {
+    const isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+    const isOfflineVirtual = window.location.hostname === 'cineflux.local';
+    if (isHttp && !isOfflineVirtual) {
+      try {
+        const r = await fetch(`/api/imdb/meta?id=${encodeURIComponent(imdbId)}&type=${encodeURIComponent(type === 'movie' ? 'movie' : 'series')}`, { cache: 'no-store' });
+        if (r.ok) {
+          const json = await r.json();
+          if (json && json.meta) return json.meta;
+        }
+      } catch {}
+    }
+    // Direct Cinemeta browser fallback
+    try {
+      const t = type === 'movie' ? 'movie' : 'series';
+      const res = await fetch(`https://v3-cinemeta.strem.io/meta/${t}/${encodeURIComponent(imdbId)}.json`).then((r) => r.ok ? r.json() : null);
+      const m = res && res.meta;
+      if (!m) return null;
+      return {
+        imdbId,
+        imdbRating: m.imdbRating ? parseFloat(m.imdbRating) : null,
+        title: m.name || '',
+        year: parseInt(String(m.year || m.releaseInfo || '').slice(0, 4), 10) || 2026,
+        type: m.type === 'series' ? 'series' : 'movie',
+        durationLabel: m.runtime || (m.type === 'series' ? '1 Temporada' : '2h 00min'),
+        genres: ['Ação'],
+        country: 'Internacional',
+        director: Array.isArray(m.director) ? m.director.join(', ') : (m.director || ''),
+        cast: Array.isArray(m.cast) ? m.cast.slice(0, 6) : [],
+        synopsis: m.description || '',
+        poster: m.poster || '',
+        backdrop: m.background || ''
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  function applyImdbMetaToForm(meta, options = {}) {
+    if (!meta) return;
+    state.imdbId = meta.imdbId || '';
+    state.imdbRating = meta.imdbRating || null;
+    state.imdbOriginalTitle = meta.title || '';
+
+    if (options.replaceTitle && meta.title) {
+      dom.title.value = meta.title;
+    }
+    if (meta.imdbRating) {
+      dom.score.value = Number(meta.imdbRating).toFixed(1);
+    }
+    if (meta.year) {
+      dom.year.value = meta.year;
+    }
+    if (meta.synopsis && (options.forceOverwrite || !state.userEditedSynopsis || !dom.synopsis.value.trim())) {
+      dom.synopsis.value = meta.synopsis;
+      state.userEditedSynopsis = false;
+    }
+    if (meta.durationLabel) {
+      dom.duration.value = meta.durationLabel;
+    }
+    if (meta.country && dom.country && [...dom.country.options].some((o) => o.value === meta.country)) {
+      dom.country.value = meta.country;
+    }
+    if (meta.director) {
+      dom.director.value = meta.director;
+    }
+    if (Array.isArray(meta.cast) && meta.cast.length) {
+      dom.cast.value = meta.cast.join(', ');
+    }
+    if (Array.isArray(meta.genres) && meta.genres.length) {
+      const validGenres = meta.genres.filter((g) => GENRE_OPTIONS.includes(g));
+      if (validGenres.length) state.selectedGenres = validGenres.slice(0, 4);
+    }
+    if (meta.type && ['movie', 'series', 'anime'].includes(meta.type)) {
+      state.selectedType = meta.type;
+      dom.typeBtns.forEach((b) => b.classList.toggle('active', b.dataset.mediaType === meta.type));
+      if (meta.type === 'anime' && !state.selectedHubs.includes('animes')) {
+        state.selectedHubs.push('animes');
+      }
+      renderEpisodesBuilder();
+    }
+    // Auto-fill official poster & backdrop if user has not uploaded custom local images
+    if (!state.posterData && meta.poster) {
+      dom.posterUrl.value = meta.poster;
+    }
+    if (!state.backdropData && meta.backdrop) {
+      dom.backdropUrl.value = meta.backdrop;
+    }
+
+    renderChips();
+    updateLivePreview();
+    renderImdbStatusBar('matched', meta);
+  }
+
+  async function triggerImdbLookup(query, options = {}) {
+    const q = String(query || '').trim();
+    if (q.length < 2) {
+      renderImdbStatusBar('idle');
+      hideImdbDropdown();
+      return;
+    }
+    const seq = ++state.imdbSearchSeq;
+    renderImdbStatusBar('loading');
+    const results = await fetchImdbSearchResults(q);
+    if (seq !== state.imdbSearchSeq) return; // stale request
+
+    if (!results.length) {
+      renderImdbStatusBar('not-found');
+      hideImdbDropdown();
+      return;
+    }
+
+    renderImdbDropdown(results);
+
+    // Automatically pull IMDb rating + PT-BR synopsis for the #1 best match!
+    const top = results[0];
+    if (options.autoFillTop !== false && top && top.imdbId) {
+      const meta = await fetchImdbMeta(top.imdbId, top.type);
+      if (seq !== state.imdbSearchSeq) return;
+      if (meta) {
+        applyImdbMetaToForm(meta, { forceOverwrite: Boolean(options.forceOverwrite), replaceTitle: false });
+        // Re-highlight selected item in dropdown
+        dom.imdbDropdown?.querySelectorAll('[data-pick-imdb-id]').forEach((el) => {
+          el.classList.toggle('is-selected', el.dataset.pickImdbId === meta.imdbId);
+        });
+      }
+    }
   }
 
   function renderEpisodesBuilder() {
@@ -456,6 +710,14 @@ window.CineFluxStudio = (function () {
     state.localVideoBlobUrl = '';
     state.localVideoFileName = '';
     state.episodes = [];
+    state.imdbId = '';
+    state.imdbRating = null;
+    state.imdbOriginalTitle = '';
+    state.imdbResults = [];
+    state.userEditedSynopsis = false;
+    clearTimeout(state.imdbSearchTimer);
+    renderImdbStatusBar('idle');
+    hideImdbDropdown();
 
     dom.form.reset();
     dom.year.value = '2026';
@@ -468,6 +730,8 @@ window.CineFluxStudio = (function () {
     dom.flagNew.checked = true;
     dom.flagHero.checked = false;
     dom.videoFileHint.textContent = '';
+    if (dom.transcodeBox) dom.transcodeBox.hidden = true;
+    if (dom.transcodeFill) dom.transcodeFill.style.width = '0%';
     dom.formError.hidden = true;
     dom.formHeading.textContent = 'Adicionar Filme, Série ou Anime';
     dom.btnSubmit.textContent = 'Publicar na Plataforma';
@@ -494,6 +758,16 @@ window.CineFluxStudio = (function () {
     state.localVideoBlobUrl = sessionBlobUrls[item.id] || '';
     state.localVideoFileName = '';
     state.episodes = item.seasons && item.seasons[0] ? item.seasons[0].episodes.map((e) => ({ ...e })) : [];
+    state.imdbId = item.imdbId || '';
+    state.imdbRating = item.imdbRating || null;
+    state.imdbOriginalTitle = item.title || '';
+    state.userEditedSynopsis = Boolean(item.synopsis);
+    hideImdbDropdown();
+    if (state.imdbId || state.imdbRating) {
+      renderImdbStatusBar('matched', { imdbId: state.imdbId, imdbRating: state.imdbRating || item.score, title: item.title, year: item.year });
+    } else {
+      renderImdbStatusBar('idle');
+    }
 
     dom.title.value = item.title || '';
     dom.year.value = item.year || 2026;
@@ -594,6 +868,8 @@ window.CineFluxStudio = (function () {
       isCustom: true,
       isAnonymous: true,
       anonKeyHash,
+      imdbId: state.imdbId || (existingItem ? existingItem.imdbId : '') || '',
+      imdbRating: state.imdbRating || (existingItem ? existingItem.imdbRating : null) || null,
       replacesBaseId: editingBase ? editingBase.id : (existingItem ? existingItem.replacesBaseId : null),
       title,
       country: (dom.country && dom.country.value) || 'Brasil',
@@ -758,6 +1034,13 @@ window.CineFluxStudio = (function () {
     state.customTitles = state.customTitles.filter((t) => t.id !== id);
     removeLocalSecretFor(id);
     delete sessionBlobUrls[id];
+    if (target.videoUrl && String(target.videoUrl).startsWith('/media/vid-')) {
+      fetch('/api/delete-media', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mediaUrl: target.videoUrl })
+      }).catch(() => {});
+    }
     if (state.editingId === id) resetForm();
 
     saveCustomTitles();
@@ -789,11 +1072,32 @@ window.CineFluxStudio = (function () {
     }
   }
 
+  async function refreshVideoServerInfo() {
+    if (!dom.videoServerInfo) return;
+    const isHttp = (window.location.protocol === 'http:' || window.location.protocol === 'https:') && window.location.hostname !== 'cineflux.local';
+    if (!isHttp) {
+      dom.videoServerInfo.innerHTML = '📡 <strong>Modo Offline:</strong> abra pelo servidor ou link online para converter vídeos em MP4 leve automaticamente.';
+      return;
+    }
+    try {
+      const r = await fetch('/api/network', { cache: 'no-store' });
+      if (!r.ok) return;
+      const net = await r.json();
+      const vs = net.videoServer || {};
+      const ffBadge = vs.ffmpegAvailable ? '🟢 Conversor MP4 H.264 Ativo' : '🟡 Upload Direto';
+      const where = vs.storageMode === 'render-cloud-temp'
+        ? 'Nuvem Render (/media · ideal p/ testes/clipes; para filmes grandes permanentes use link R2/externo)'
+        : `Servidor Local no PC (${vs.storedVideosCount || 0} vídeos · ${vs.storedVideosMB || 0} MB salvos no HD)`;
+      dom.videoServerInfo.innerHTML = `📡 <strong>${ffBadge}</strong> · Servidor de Vídeos: <span>${where}</span>`;
+    } catch {}
+  }
+
   function openModal(tab = 'create') {
     if (!dom.modal) cacheDom();
     renderChips();
     updateLivePreview();
     updateCountBadge();
+    refreshVideoServerInfo();
     setTab(tab);
     dom.modal.hidden = false;
     document.body.classList.add('no-scroll');
@@ -829,6 +1133,76 @@ window.CineFluxStudio = (function () {
     [dom.title, dom.year, dom.score, dom.rating, dom.quality, dom.posterUrl, dom.flagNew, dom.audioDub, dom.audioLeg].forEach((el) => {
       el.addEventListener('input', updateLivePreview);
       el.addEventListener('change', updateLivePreview);
+    });
+
+    // Track if user manually edits synopsis so auto-fill never clobbers custom text
+    dom.synopsis.addEventListener('input', () => {
+      state.userEditedSynopsis = dom.synopsis.value.trim().length > 0;
+    });
+
+    // Automatic IMDb Rating + PT-BR Synopsis Lookup while typing title!
+    dom.title.addEventListener('input', () => {
+      clearTimeout(state.imdbSearchTimer);
+      const q = dom.title.value.trim();
+      if (q.length < 3) {
+        renderImdbStatusBar('idle');
+        hideImdbDropdown();
+        return;
+      }
+      // Don't auto-overwrite while editing an existing title unless user clicks "🔍 IMDb"
+      if (state.editingId) return;
+      state.imdbSearchTimer = setTimeout(() => {
+        triggerImdbLookup(q, { autoFillTop: true, forceOverwrite: false });
+      }, 550);
+    });
+
+    dom.btnImdbLookup?.addEventListener('click', () => {
+      const q = dom.title.value.trim();
+      if (q.length < 2) {
+        window.CineFluxToast?.('Digite o nome do filme ou série primeiro.');
+        dom.title.focus();
+        return;
+      }
+      clearTimeout(state.imdbSearchTimer);
+      triggerImdbLookup(q, { autoFillTop: true, forceOverwrite: true });
+    });
+
+    dom.imdbBar?.addEventListener('click', (e) => {
+      const useBtn = e.target.closest('[data-use-imdb-title]');
+      if (useBtn) {
+        dom.title.value = useBtn.dataset.useImdbTitle;
+        updateLivePreview();
+        useBtn.remove();
+      }
+    });
+
+    dom.imdbDropdown?.addEventListener('click', async (e) => {
+      if (e.target.closest('[data-close-imdb-drop]')) {
+        hideImdbDropdown();
+        return;
+      }
+      const btn = e.target.closest('[data-pick-imdb-id]');
+      if (!btn) return;
+      const imdbId = btn.dataset.pickImdbId;
+      const type = btn.dataset.pickImdbType || 'movie';
+      hideImdbDropdown();
+      renderImdbStatusBar('loading');
+      const meta = await fetchImdbMeta(imdbId, type);
+      if (meta) {
+        // Keep Portuguese title if user typed something longer/different, else update if partial
+        const typed = dom.title.value.trim();
+        const isPartial = typed.length < 4 || meta.title.toLowerCase().startsWith(typed.toLowerCase());
+        applyImdbMetaToForm(meta, { forceOverwrite: true, replaceTitle: isPartial });
+        window.CineFluxToast?.(`⭐ IMDb ${meta.imdbRating || ''} + sinopse carregados!`);
+      } else {
+        renderImdbStatusBar('not-found');
+      }
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.studio-title-field-wrap')) {
+        hideImdbDropdown();
+      }
     });
 
     // Genre & Hub & Preset cover delegation
@@ -897,13 +1271,106 @@ window.CineFluxStudio = (function () {
       }
     });
 
-    // Local PC video file attachment
+    // Video File Upload + Automatic Server-Side Lightweight MP4 Conversion (H.264 + AAC + Zero Metadata)
+    const fmtMB = (bytes) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
     dom.videoFile.addEventListener('change', () => {
       const file = dom.videoFile.files && dom.videoFile.files[0];
       if (!file) return;
-      state.localVideoBlobUrl = URL.createObjectURL(file);
+
+      const isHttp = (window.location.protocol === 'http:' || window.location.protocol === 'https:') && window.location.hostname !== 'cineflux.local';
+      if (!isHttp) {
+        state.localVideoBlobUrl = URL.createObjectURL(file);
+        state.localVideoFileName = file.name;
+        dom.videoFileHint.textContent = `✓ Prévia local: ${file.name} (abra pelo servidor para converter em MP4 leve e hospedar!)`;
+        return;
+      }
+
+      const preset = (dom.mp4Preset && dom.mp4Preset.value) || '720p';
+      const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
+
+      state.localVideoBlobUrl = '';
       state.localVideoFileName = file.name;
-      dom.videoFileHint.textContent = `✓ Vídeo selecionado: ${file.name} (pronto para tocar nesta sessão!)`;
+      dom.videoFileHint.textContent = '';
+      if (dom.transcodeBox) dom.transcodeBox.hidden = false;
+      if (dom.transcodeLabel) dom.transcodeLabel.textContent = `⬆ Enviando ${file.name} (${fmtMB(file.size)}) para o servidor...`;
+      if (dom.transcodePct) dom.transcodePct.textContent = '0%';
+      if (dom.transcodeFill) dom.transcodeFill.style.width = '0%';
+      if (dom.btnSubmit) dom.btnSubmit.disabled = true;
+
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `/api/upload-video?preset=${encodeURIComponent(preset)}&ext=${encodeURIComponent(ext)}`);
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+
+      xhr.upload.onprogress = (ev) => {
+        if (!ev.lengthComputable) return;
+        const pct = Math.round((ev.loaded / ev.total) * 100);
+        if (dom.transcodePct) dom.transcodePct.textContent = `${pct}%`;
+        if (dom.transcodeFill) dom.transcodeFill.style.width = `${pct}%`;
+      };
+
+      xhr.onerror = () => {
+        if (dom.btnSubmit) dom.btnSubmit.disabled = false;
+        if (dom.transcodeBox) dom.transcodeBox.hidden = true;
+        state.localVideoBlobUrl = URL.createObjectURL(file);
+        dom.videoFileHint.textContent = `⚠ Falha no envio ao servidor — usando prévia local temporária (${file.name}).`;
+      };
+
+      xhr.onload = () => {
+        let res = null;
+        try { res = JSON.parse(xhr.responseText); } catch {}
+        if (xhr.status !== 200 || !res || !res.ok || !res.jobId) {
+          if (dom.btnSubmit) dom.btnSubmit.disabled = false;
+          if (dom.transcodeBox) dom.transcodeBox.hidden = true;
+          dom.videoFileHint.textContent = `⚠ ${(res && res.error) || 'Erro ao enviar vídeo.'}`;
+          return;
+        }
+
+        if (dom.transcodeLabel) {
+          dom.transcodeLabel.textContent = res.ffmpegAvailable
+            ? `⚙️ Convertendo e comprimindo para MP4 leve (${preset} H.264 · sem metadados)...`
+            : '⏳ Salvando vídeo no servidor...';
+        }
+        if (dom.transcodePct) dom.transcodePct.textContent = '5%';
+        if (dom.transcodeFill) dom.transcodeFill.style.width = '5%';
+
+        const poll = setInterval(async () => {
+          try {
+            const sr = await fetch(`/api/upload-status?id=${encodeURIComponent(res.jobId)}`, { cache: 'no-store' });
+            const sj = await sr.json();
+            if (!sr.ok || !sj || !sj.job) throw new Error('Status perdido');
+            const job = sj.job;
+            if (dom.transcodePct) dom.transcodePct.textContent = `${job.progress}%`;
+            if (dom.transcodeFill) dom.transcodeFill.style.width = `${job.progress}%`;
+
+            if (job.status === 'done') {
+              clearInterval(poll);
+              if (dom.btnSubmit) dom.btnSubmit.disabled = false;
+              dom.videoUrl.value = job.mediaUrl;
+              const savedText = job.savedPercent > 0
+                ? ` (-${job.savedPercent}% mais leve!)`
+                : ' (otimizado p/ streaming)';
+              dom.videoFileHint.textContent = job.converted
+                ? `✅ MP4 leve pronto no servidor: ${fmtMB(job.originalSize)} → ${fmtMB(job.finalSize)}${savedText} · Link preenchido!`
+                : `✅ Vídeo salvo no servidor (${fmtMB(job.finalSize)}) · Link preenchido!`;
+              if (dom.transcodeLabel) dom.transcodeLabel.textContent = '✅ Conversão para MP4 concluída!';
+              refreshVideoServerInfo();
+              window.CineFluxToast?.('🎬 Vídeo convertido para MP4 leve e salvo no servidor!');
+            } else if (job.status === 'error') {
+              clearInterval(poll);
+              if (dom.btnSubmit) dom.btnSubmit.disabled = false;
+              if (dom.transcodeBox) dom.transcodeBox.hidden = true;
+              dom.videoFileHint.textContent = `⚠ ${job.error || 'Falha na conversão para MP4.'}`;
+            }
+          } catch {
+            clearInterval(poll);
+            if (dom.btnSubmit) dom.btnSubmit.disabled = false;
+            if (dom.transcodeBox) dom.transcodeBox.hidden = true;
+            dom.videoFileHint.textContent = '⚠ Conexão perdida durante a conversão.';
+          }
+        }, 900);
+      };
+
+      xhr.send(file);
     });
 
     // Episodes builder actions

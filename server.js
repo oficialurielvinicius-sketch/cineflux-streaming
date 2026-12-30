@@ -12,11 +12,181 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const crypto = require('crypto');
+const { spawn, execFileSync } = require('child_process');
 
 const PORT = Number(process.env.PORT) || 3000;
 const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, 'data');
+const MEDIA_DIR = path.join(ROOT, 'media');
 const DB_FILE = path.join(DATA_DIR, 'cineflux-db.json');
+
+// Locate FFmpeg binary (bundled ffmpeg-static preferred, system PATH fallback)
+let FFMPEG_BIN = null;
+try {
+  const staticPath = require('ffmpeg-static');
+  if (staticPath && fs.existsSync(staticPath)) FFMPEG_BIN = staticPath;
+} catch {}
+if (!FFMPEG_BIN) {
+  try {
+    execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' });
+    FFMPEG_BIN = 'ffmpeg';
+  } catch {}
+}
+
+if (!fs.existsSync(MEDIA_DIR)) {
+  try { fs.mkdirSync(MEDIA_DIR, { recursive: true }); } catch {}
+}
+
+// Active MP4 conversion jobs: jobId -> status object
+const transcodeJobs = new Map();
+
+function getMediaStorageStats() {
+  let count = 0;
+  let totalBytes = 0;
+  try {
+    if (fs.existsSync(MEDIA_DIR)) {
+      for (const f of fs.readdirSync(MEDIA_DIR)) {
+        if (f.endsWith('.mp4') && !f.startsWith('tmp_')) {
+          const st = fs.statSync(path.join(MEDIA_DIR, f));
+          if (st.isFile()) {
+            count += 1;
+            totalBytes += st.size;
+          }
+        }
+      }
+    }
+  } catch {}
+  return {
+    ffmpegAvailable: Boolean(FFMPEG_BIN),
+    storageMode: process.env.RENDER_EXTERNAL_URL ? 'render-cloud-temp' : 'local-pc-disk',
+    mediaFolder: process.env.RENDER_EXTERNAL_URL ? 'Render Cloud (/media)' : MEDIA_DIR,
+    storedVideosCount: count,
+    storedVideosMB: Number((totalBytes / (1024 * 1024)).toFixed(2))
+  };
+}
+
+function parseFfmpegSeconds(timeStr) {
+  const m = String(timeStr || '').match(/(\d+):(\d+):(\d+(?:\.\d+)?)/);
+  if (!m) return 0;
+  return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
+}
+
+function startMp4TranscodeJob(tmpPath, origSize, preset = '720p') {
+  const jobId = `job_${crypto.randomBytes(8).toString('hex')}`;
+  const outName = `vid-${crypto.randomBytes(8).toString('hex')}.mp4`;
+  const outPath = path.join(MEDIA_DIR, outName);
+  const mediaUrl = `/media/${outName}`;
+
+  const job = {
+    jobId,
+    status: 'converting',
+    progress: 2,
+    preset,
+    originalSize: origSize,
+    finalSize: 0,
+    savedPercent: 0,
+    mediaUrl: '',
+    converted: false,
+    error: ''
+  };
+  transcodeJobs.set(jobId, job);
+
+  // Auto-expire finished job metadata after 30 min
+  const scheduleCleanup = () => setTimeout(() => transcodeJobs.delete(jobId), 30 * 60 * 1000);
+
+  // Fallback if FFmpeg is not available on this host
+  if (!FFMPEG_BIN) {
+    try {
+      fs.renameSync(tmpPath, outPath);
+      const finalSize = fs.statSync(outPath).size;
+      job.status = 'done';
+      job.progress = 100;
+      job.finalSize = finalSize;
+      job.savedPercent = 0;
+      job.mediaUrl = mediaUrl;
+      job.converted = false;
+      scheduleCleanup();
+    } catch (err) {
+      job.status = 'error';
+      job.error = err.message;
+      try { fs.unlinkSync(tmpPath); } catch {}
+      scheduleCleanup();
+    }
+    return job;
+  }
+
+  // Pick lightweight streaming MP4 (H.264 + AAC + faststart + strip ALL personal metadata!)
+  const profiles = {
+    '480p': { scale: "scale='min(854,iw)':-2", crf: '28', ab: '96k' },
+    '720p': { scale: "scale='min(1280,iw)':-2", crf: '26', ab: '128k' },
+    '1080p': { scale: "scale='min(1920,iw)':-2", crf: '24', ab: '160k' }
+  };
+  const cfg = profiles[preset] || profiles['720p'];
+
+  const args = [
+    '-y',
+    '-i', tmpPath,
+    '-map_metadata', '-1', // Strip ALL camera/GPS/OS/author metadata for extreme anonymity!
+    '-vf', cfg.scale,
+    '-c:v', 'libx264',
+    '-preset', 'veryfast',
+    '-crf', cfg.crf,
+    '-pix_fmt', 'yuv420p',
+    '-c:a', 'aac',
+    '-b:a', cfg.ab,
+    '-ac', '2',
+    '-movflags', '+faststart', // Instant seek/streaming start on mobile & web
+    outPath
+  ];
+
+  const proc = spawn(FFMPEG_BIN, args, { windowsHide: true });
+  let totalSec = 0;
+  let errTail = '';
+
+  proc.stderr.on('data', (chunk) => {
+    const line = chunk.toString('utf8');
+    errTail = (errTail + line).slice(-1200);
+    if (!totalSec) {
+      const dm = line.match(/Duration:\s*(\d+:\d+:\d+(?:\.\d+)?)/);
+      if (dm) totalSec = parseFfmpegSeconds(dm[1]);
+    }
+    const tm = line.match(/time=(\d+:\d+:\d+(?:\.\d+)?)/);
+    if (tm && totalSec > 0) {
+      const cur = parseFfmpegSeconds(tm[1]);
+      job.progress = Math.min(99, Math.max(5, Math.round((cur / totalSec) * 100)));
+    }
+  });
+
+  proc.on('error', (err) => {
+    job.status = 'error';
+    job.error = `Falha ao iniciar conversor FFmpeg: ${err.message}`;
+    try { fs.unlinkSync(tmpPath); } catch {}
+    try { fs.unlinkSync(outPath); } catch {}
+    scheduleCleanup();
+  });
+
+  proc.on('close', (code) => {
+    try { fs.unlinkSync(tmpPath); } catch {}
+    if (code === 0 && fs.existsSync(outPath)) {
+      const finalSize = fs.statSync(outPath).size;
+      const savedPct = origSize > 0 ? Math.round((1 - finalSize / origSize) * 100) : 0;
+      job.status = 'done';
+      job.progress = 100;
+      job.finalSize = finalSize;
+      job.savedPercent = savedPct;
+      job.mediaUrl = mediaUrl;
+      job.converted = true;
+    } else {
+      try { fs.unlinkSync(outPath); } catch {}
+      job.status = 'error';
+      job.error = 'Não foi possível converter esse arquivo de vídeo para MP4.';
+    }
+    scheduleCleanup();
+  });
+
+  return job;
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -154,6 +324,269 @@ setInterval(() => {
   }
 }, 25000);
 
+// ============================================================================
+// IMDb LIVE METADATA & PT-BR SYNOPSIS ENGINE (Zero API Key, Zero CORS)
+// ============================================================================
+const imdbCache = new Map(); // cacheKey -> { expiresAt, value }
+const IMDB_CACHE_TTL = 30 * 60 * 1000;
+
+function cacheGet(key) {
+  const hit = imdbCache.get(key);
+  if (!hit) return null;
+  if (Date.now() > hit.expiresAt) {
+    imdbCache.delete(key);
+    return null;
+  }
+  return hit.value;
+}
+
+function cacheSet(key, value) {
+  if (imdbCache.size > 250) {
+    const firstKey = imdbCache.keys().next().value;
+    if (firstKey) imdbCache.delete(firstKey);
+  }
+  imdbCache.set(key, { expiresAt: Date.now() + IMDB_CACHE_TTL, value });
+}
+
+async function fetchJsonWithTimeout(url, timeoutMs = 5500) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const r = await fetch(url, {
+      signal: ctrl.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/125.0.0.0 Safari/537.36',
+        Accept: 'application/json'
+      }
+    });
+    if (!r.ok) return null;
+    return await r.json();
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function translateToPtBr(text) {
+  const clean = String(text || '').trim();
+  if (!clean) return '';
+  try {
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=pt-BR&dt=t&q=${encodeURIComponent(clean)}`;
+    const data = await fetchJsonWithTimeout(url, 4000);
+    if (Array.isArray(data) && Array.isArray(data[0])) {
+      const joined = data[0].map((part) => (Array.isArray(part) ? part[0] : '')).join('').trim();
+      if (joined) return joined;
+    }
+  } catch {}
+  return clean;
+}
+
+const GENRE_MAP_PT = {
+  action: 'Ação',
+  'sci-fi': 'Ficção Científica',
+  'science fiction': 'Ficção Científica',
+  thriller: 'Suspense',
+  horror: 'Terror',
+  drama: 'Drama',
+  comedy: 'Comédia',
+  fantasy: 'Fantasia',
+  adventure: 'Aventura',
+  animation: 'Animação',
+  anime: 'Anime',
+  crime: 'Crime',
+  mystery: 'Mistério',
+  romance: 'Romance',
+  family: 'Família',
+  war: 'Ação',
+  history: 'Drama',
+  biography: 'Drama',
+  documentary: 'Drama'
+};
+
+function mapGenresPt(rawGenres, isAnime) {
+  const out = [];
+  if (isAnime) out.push('Anime');
+  (Array.isArray(rawGenres) ? rawGenres : []).forEach((g) => {
+    const mapped = GENRE_MAP_PT[String(g || '').trim().toLowerCase()];
+    if (mapped && !out.includes(mapped)) out.push(mapped);
+  });
+  return out.length ? out.slice(0, 4) : ['Ação'];
+}
+
+function mapCountryPt(rawCountry) {
+  const c = String(rawCountry || '').toLowerCase();
+  if (!c) return 'Internacional';
+  if (c.includes('brazil') || c.includes('brasil')) return 'Brasil';
+  if (c.includes('japan') || c.includes('japão')) return 'Japão';
+  if (c.includes('south korea') || c.includes('korea') || c.includes('coreia')) return 'Coreia do Sul';
+  if (c.includes('united states') || c.includes('usa') || c.includes('eua')) return 'EUA';
+  if (c.includes('united kingdom') || c.includes('uk') || c.includes('britain')) return 'Reino Unido';
+  if (/france|germany|spain|italy|portugal|sweden|norway|denmark|poland|netherlands|belgium/.test(c)) return 'Europa';
+  return 'Internacional';
+}
+
+function formatRuntimePt(runtimeStr, mediaType, videos) {
+  if (mediaType === 'series' || mediaType === 'anime') {
+    if (Array.isArray(videos) && videos.length) {
+      const seasons = new Set(videos.map((v) => v.season).filter((s) => Number(s) > 0));
+      const count = seasons.size || 1;
+      return count === 1 ? '1 Temporada' : `${count} Temporadas`;
+    }
+    return '1 Temporada';
+  }
+  const mins = parseInt(String(runtimeStr || '').replace(/[^\d]/g, ''), 10);
+  if (mins && mins > 0) {
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    if (h > 0 && m > 0) return `${h}h ${String(m).padStart(2, '0')}min`;
+    if (h > 0) return `${h}h`;
+    return `${m} min`;
+  }
+  return '2h 00min';
+}
+
+async function fetchCinemeta(imdbId, preferredType = 'movie') {
+  const firstType = preferredType === 'series' ? 'series' : 'movie';
+  const altType = firstType === 'movie' ? 'series' : 'movie';
+  let res = await fetchJsonWithTimeout(`https://v3-cinemeta.strem.io/meta/${firstType}/${encodeURIComponent(imdbId)}.json`, 4500);
+  if (res && res.meta) return res.meta;
+  res = await fetchJsonWithTimeout(`https://v3-cinemeta.strem.io/meta/${altType}/${encodeURIComponent(imdbId)}.json`, 4500);
+  return (res && res.meta) || null;
+}
+
+async function searchImdbTitles(query) {
+  const q = String(query || '').trim();
+  if (q.length < 2) return [];
+  const cacheKey = `search:${q.toLowerCase()}`;
+  const cached = cacheGet(cacheKey);
+  if (cached) return cached;
+
+  // 1. Primary: Official IMDb Suggestion API (supports PT-BR & international titles!)
+  const sugUrl = `https://v3.sg.media-imdb.com/suggestion/x/${encodeURIComponent(q)}.json`;
+  const sug = await fetchJsonWithTimeout(sugUrl, 5000);
+  const candidates = [];
+  const seen = new Set();
+
+  if (sug && Array.isArray(sug.d)) {
+    for (const item of sug.d) {
+      if (!item || !item.id || !String(item.id).startsWith('tt')) continue;
+      if (seen.has(item.id)) continue;
+      const qid = String(item.qid || item.q || '').toLowerCase();
+      if (qid === 'videoGame' || qid === 'podcastseries') continue;
+      seen.add(item.id);
+      const isSeries = /tv|series|mini/i.test(qid);
+      candidates.push({
+        imdbId: item.id,
+        title: item.l || '',
+        year: Number(item.y) || null,
+        rawType: isSeries ? 'series' : 'movie',
+        poster: (item.i && item.i.imageUrl) || `https://images.metahub.space/poster/medium/${item.id}/img`,
+        stars: item.s || ''
+      });
+      if (candidates.length >= 6) break;
+    }
+  }
+
+  // 2. Fallback: Cinemeta Catalog Search if IMDb suggestion returned nothing
+  if (!candidates.length) {
+    const [cmMovies, cmSeries] = await Promise.all([
+      fetchJsonWithTimeout(`https://v3-cinemeta.strem.io/catalog/movie/top/search=${encodeURIComponent(q)}.json`, 4500),
+      fetchJsonWithTimeout(`https://v3-cinemeta.strem.io/catalog/series/top/search=${encodeURIComponent(q)}.json`, 4500)
+    ]);
+    const combined = [
+      ...((cmMovies && cmMovies.metas) || []),
+      ...((cmSeries && cmSeries.metas) || [])
+    ];
+    for (const m of combined) {
+      const id = m.imdb_id || m.id;
+      if (!id || !String(id).startsWith('tt') || seen.has(id)) continue;
+      seen.add(id);
+      const yr = parseInt(String(m.releaseInfo || m.year || '').slice(0, 4), 10) || null;
+      candidates.push({
+        imdbId: id,
+        title: m.name || '',
+        year: yr,
+        rawType: m.type === 'series' ? 'series' : 'movie',
+        poster: m.poster || `https://images.metahub.space/poster/medium/${id}/img`,
+        stars: ''
+      });
+      if (candidates.length >= 6) break;
+    }
+  }
+
+  // 3. Enrich top matches in parallel with live IMDb rating from Cinemeta (~20ms CDN)
+  const enriched = await Promise.all(
+    candidates.map(async (c) => {
+      const meta = await fetchCinemeta(c.imdbId, c.rawType);
+      const ratingNum = meta && meta.imdbRating ? parseFloat(meta.imdbRating) : null;
+      const genresRaw = (meta && (meta.genre || meta.genres)) || [];
+      const countryRaw = (meta && meta.country) || '';
+      const isAnime =
+        genresRaw.some((g) => /animation|anime/i.test(g)) &&
+        /japan|south korea|korea/i.test(countryRaw);
+      const type = isAnime ? 'anime' : ((meta && meta.type === 'series') || c.rawType === 'series' ? 'series' : 'movie');
+      const yearNum = c.year || parseInt(String((meta && (meta.year || meta.releaseInfo)) || '').slice(0, 4), 10) || 2026;
+      return {
+        imdbId: c.imdbId,
+        title: (meta && meta.name) || c.title,
+        year: yearNum,
+        type,
+        imdbRating: Number.isFinite(ratingNum) ? Number(ratingNum.toFixed(1)) : null,
+        poster: (meta && meta.poster) || c.poster,
+        backdrop: (meta && meta.background) || `https://images.metahub.space/background/medium/${c.imdbId}/img`,
+        stars: c.stars || ((meta && Array.isArray(meta.cast)) ? meta.cast.slice(0, 3).join(', ') : '')
+      };
+    })
+  );
+
+  cacheSet(cacheKey, enriched);
+  return enriched;
+}
+
+async function getImdbFullMeta(imdbId, preferredType = 'movie') {
+  const id = String(imdbId || '').trim();
+  if (!/^tt\d{5,10}$/.test(id)) return null;
+  const cacheKey = `meta:${id}`;
+  const cached = cacheGet(cacheKey);
+  if (cached) return cached;
+
+  const meta = await fetchCinemeta(id, preferredType);
+  if (!meta) return null;
+
+  const genresRaw = meta.genre || meta.genres || [];
+  const countryRaw = meta.country || '';
+  const isAnime =
+    genresRaw.some((g) => /animation|anime/i.test(g)) &&
+    /japan|south korea|korea/i.test(countryRaw);
+  const mediaType = isAnime ? 'anime' : (meta.type === 'series' ? 'series' : 'movie');
+  const ratingNum = parseFloat(meta.imdbRating);
+  const yearNum = parseInt(String(meta.year || meta.releaseInfo || '').slice(0, 4), 10) || 2026;
+  const rawDesc = String(meta.description || '').trim();
+  const synopsisPt = rawDesc ? await translateToPtBr(rawDesc) : '';
+
+  const result = {
+    imdbId: id,
+    imdbUrl: `https://www.imdb.com/title/${id}/`,
+    imdbRating: Number.isFinite(ratingNum) ? Number(ratingNum.toFixed(1)) : null,
+    title: meta.name || '',
+    year: yearNum,
+    type: mediaType,
+    durationLabel: formatRuntimePt(meta.runtime, mediaType, meta.videos),
+    genres: mapGenresPt(genresRaw, isAnime),
+    country: mapCountryPt(countryRaw),
+    director: Array.isArray(meta.director) ? meta.director.filter(Boolean).join(', ') : (meta.director || ''),
+    cast: Array.isArray(meta.cast) ? meta.cast.filter(Boolean).slice(0, 6) : [],
+    synopsis: synopsisPt || rawDesc,
+    awards: meta.awards || '',
+    poster: (meta.poster || `https://images.metahub.space/poster/medium/${id}/img`).replace('/poster/small/', '/poster/medium/'),
+    backdrop: meta.background || `https://images.metahub.space/background/medium/${id}/img`
+  };
+
+  cacheSet(cacheKey, result);
+  return result;
+}
+
 function sendJson(res, statusCode, obj) {
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
@@ -229,6 +662,7 @@ const server = http.createServer(async (req, res) => {
       apkAvailable: hasApk,
       apkSizeMB,
       apkUrl: hasApk ? `${origin}/download/CINEFLUX.apk` : null,
+      videoServer: getMediaStorageStats(),
       connectedClients: sseClients.size,
       dbVersion: db.version
     });
@@ -348,6 +782,165 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // 5b. IMDb Auto-Complete Search API (real IMDb ratings, zero API key!)
+  if (pathname === '/api/imdb/search' && req.method === 'GET') {
+    const q = parsedUrl.searchParams.get('q') || '';
+    try {
+      const results = await searchImdbTitles(q);
+      return sendJson(res, 200, { ok: true, query: q, results });
+    } catch (err) {
+      return sendJson(res, 200, { ok: false, query: q, results: [], error: err.message });
+    }
+  }
+
+  // 5c. IMDb Full Metadata + PT-BR Synopsis API
+  if (pathname === '/api/imdb/meta' && req.method === 'GET') {
+    const id = parsedUrl.searchParams.get('id') || '';
+    const type = parsedUrl.searchParams.get('type') || 'movie';
+    try {
+      const meta = await getImdbFullMeta(id, type);
+      if (!meta) return sendJson(res, 404, { ok: false, error: 'Título não encontrado no IMDb' });
+      return sendJson(res, 200, { ok: true, meta });
+    } catch (err) {
+      return sendJson(res, 500, { ok: false, error: err.message });
+    }
+  }
+
+  // 5d. Video Upload + Automatic Lightweight MP4 Conversion (H.264 + AAC + faststart + Zero Metadata)
+  if (pathname === '/api/upload-video' && req.method === 'POST') {
+    const preset = parsedUrl.searchParams.get('preset') || '720p';
+    const rawExt = String(parsedUrl.searchParams.get('ext') || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 6) || 'mp4';
+    const maxVideoBytes = 1500 * 1024 * 1024; // up to 1.5 GB streamed directly to disk
+    const tmpPath = path.join(MEDIA_DIR, `tmp_${crypto.randomBytes(8).toString('hex')}.${rawExt}`);
+
+    try {
+      if (!fs.existsSync(MEDIA_DIR)) fs.mkdirSync(MEDIA_DIR, { recursive: true });
+      const ws = fs.createWriteStream(tmpPath);
+      let received = 0;
+      let aborted = false;
+
+      req.on('data', (chunk) => {
+        if (aborted) return;
+        received += chunk.length;
+        if (received > maxVideoBytes) {
+          aborted = true;
+          ws.destroy();
+          try { fs.unlinkSync(tmpPath); } catch {}
+          sendJson(res, 413, { ok: false, error: 'Arquivo excede o limite de 1.5 GB.' });
+          req.destroy();
+          return;
+        }
+        if (!ws.write(chunk)) {
+          req.pause();
+          ws.once('drain', () => req.resume());
+        }
+      });
+
+      req.on('end', () => {
+        if (aborted) return;
+        ws.end(() => {
+          if (received < 1024) {
+            try { fs.unlinkSync(tmpPath); } catch {}
+            return sendJson(res, 400, { ok: false, error: 'Arquivo de vídeo vazio ou inválido.' });
+          }
+          const job = startMp4TranscodeJob(tmpPath, received, preset);
+          return sendJson(res, 200, {
+            ok: true,
+            jobId: job.jobId,
+            originalSize: received,
+            ffmpegAvailable: Boolean(FFMPEG_BIN)
+          });
+        });
+      });
+
+      req.on('error', () => {
+        aborted = true;
+        ws.destroy();
+        try { fs.unlinkSync(tmpPath); } catch {}
+      });
+    } catch (err) {
+      try { fs.unlinkSync(tmpPath); } catch {}
+      return sendJson(res, 500, { ok: false, error: err.message });
+    }
+    return;
+  }
+
+  // 5e. Poll MP4 Conversion Job Status
+  if (pathname === '/api/upload-status' && req.method === 'GET') {
+    const id = parsedUrl.searchParams.get('id') || '';
+    const job = transcodeJobs.get(id);
+    if (!job) return sendJson(res, 404, { ok: false, error: 'Conversão não encontrada ou expirada.' });
+    return sendJson(res, 200, { ok: true, job });
+  }
+
+  // 5f. Delete Uploaded MP4 Media File when Movie is Deleted (frees disk space)
+  if (pathname === '/api/delete-media' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req, 32 * 1024);
+      const mUrl = String(body.mediaUrl || '');
+      const match = mUrl.match(/^\/media\/(vid-[a-f0-9]+\.mp4)$/);
+      if (match) {
+        const target = path.join(MEDIA_DIR, match[1]);
+        if (fs.existsSync(target)) fs.unlinkSync(target);
+      }
+      return sendJson(res, 200, { ok: true });
+    } catch {
+      return sendJson(res, 200, { ok: false });
+    }
+  }
+
+  // 5g. HTTP 206 Byte-Range Video Streaming Server (/media/vid-xxxx.mp4)
+  if (pathname.startsWith('/media/') && (req.method === 'GET' || req.method === 'HEAD')) {
+    const fname = path.basename(pathname);
+    if (!/^vid-[a-f0-9]+\.mp4$/.test(fname)) {
+      res.writeHead(404);
+      res.end('Not found');
+      return;
+    }
+    const videoPath = path.join(MEDIA_DIR, fname);
+    if (!fs.existsSync(videoPath)) {
+      res.writeHead(404);
+      res.end('Video not found');
+      return;
+    }
+    const stat = fs.statSync(videoPath);
+    const total = stat.size;
+    const range = req.headers.range;
+
+    if (range) {
+      const parts = range.replace(/bytes=/, '').split('-');
+      const start = parseInt(parts[0], 10);
+      const end = parts[1] ? Math.min(parseInt(parts[1], 10), total - 1) : total - 1;
+      if (Number.isNaN(start) || start >= total || start > end) {
+        res.writeHead(416, { 'Content-Range': `bytes */${total}` });
+        res.end();
+        return;
+      }
+      const chunkSize = end - start + 1;
+      res.writeHead(206, {
+        'Content-Range': `bytes ${start}-${end}/${total}`,
+        'Accept-Ranges': 'bytes',
+        'Content-Length': chunkSize,
+        'Content-Type': 'video/mp4',
+        'Cache-Control': 'public, max-age=86400',
+        'Access-Control-Allow-Origin': '*'
+      });
+      if (req.method === 'HEAD') return res.end();
+      fs.createReadStream(videoPath, { start, end }).pipe(res);
+    } else {
+      res.writeHead(200, {
+        'Accept-Ranges': 'bytes',
+        'Content-Length': total,
+        'Content-Type': 'video/mp4',
+        'Cache-Control': 'public, max-age=86400',
+        'Access-Control-Allow-Origin': '*'
+      });
+      if (req.method === 'HEAD') return res.end();
+      fs.createReadStream(videoPath).pipe(res);
+    }
+    return;
+  }
+
   // 6. Static Files + Clean Routes (/app -> mobile.html, /instalar -> instalar.html)
   let relPath = pathname;
   if (relPath === '/' || relPath === '') relPath = '/index.html';
@@ -383,5 +976,6 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(`   App Celular:  http://${ip}:${PORT}/app`);
   console.log(`   Link Whats:   http://${ip}:${PORT}/instalar`);
   console.log(`   Banco Shared: ${DB_FILE}`);
+  console.log(`   Vídeos MP4:   ${MEDIA_DIR} (FFmpeg: ${FFMPEG_BIN ? 'ATIVO' : 'OFFLINE'})`);
   console.log('  =====================================================\n');
 });
