@@ -1126,7 +1126,7 @@ window.CineFluxStudio = (function () {
       const vs = net.videoServer || {};
       const ffBadge = vs.ffmpegAvailable ? '🟢 Conversor MP4 H.264 Ativo' : '🟡 Upload Direto';
       const where = vs.storageMode === 'cloud-r2-permanent'
-        ? `Nuvem Permanente ${vs.mediaFolder} (100% Apenas Play · sem cota!)`
+        ? `${vs.mediaFolder} · até 5 GB por vídeo · 100% Apenas Play · sem cota!`
         : vs.storageMode === 'render-cloud-temp'
           ? 'Nuvem Render (/media · temporário) · 💡 Para Play imediato sem botão Download: Cloudflare R2 / Backblaze B2 / Bunny (.mp4 ou .m3u8)'
           : `Servidor Local no PC (${vs.storedVideosCount || 0} vídeos · ${vs.storedVideosMB || 0} MB) · 100% Apenas Play!`;
@@ -1411,9 +1411,21 @@ window.CineFluxStudio = (function () {
       dom.cloudPicker.hidden = true;
     });
 
-    // Video File Upload + Automatic Server-Side Lightweight MP4 Conversion (H.264 + AAC + Zero Metadata)
-    const fmtMB = (bytes) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-    dom.videoFile.addEventListener('change', () => {
+    // Video File Upload: Direct Browser -> Backblaze B2 up to 5 GB (zero Render timeout!) OR Server MP4 Conversion
+    const fmtMB = (bytes) => {
+      const mb = bytes / (1024 * 1024);
+      return mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(1)} MB`;
+    };
+    const fmtEta = (sec) => {
+      if (!Number.isFinite(sec) || sec <= 0) return '';
+      const s = Math.round(sec);
+      if (s < 60) return `${s}s`;
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return `${m}m ${String(r).padStart(2, '0')}s`;
+    };
+
+    dom.videoFile.addEventListener('change', async () => {
       const file = dom.videoFile.files && dom.videoFile.files[0];
       if (!file) return;
 
@@ -1421,101 +1433,195 @@ window.CineFluxStudio = (function () {
       if (!isHttp) {
         state.localVideoBlobUrl = URL.createObjectURL(file);
         state.localVideoFileName = file.name;
-        dom.videoFileHint.textContent = `✓ Prévia local: ${file.name} (abra pelo servidor para converter em MP4 leve e hospedar!)`;
+        dom.videoFileHint.textContent = `✓ Prévia local: ${file.name} (abra pelo servidor para hospedar!)`;
         return;
       }
 
-      const preset = (dom.mp4Preset && dom.mp4Preset.value) || '720p';
+      const preset = (dom.mp4Preset && dom.mp4Preset.value) || 'direct';
       const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
+      const maxDirectBytes = 5000 * 1024 * 1024; // 5 GB
+
+      if (file.size > maxDirectBytes) {
+        dom.videoFileHint.innerHTML = `⚠ Arquivo muito grande (${fmtMB(file.size)} — limite 5 GB por vídeo; seu plano grátis tem 10 GB no total). Passe antes no <strong>CONVERTER-PARA-MP4-LEVE.bat</strong> no PC para ficar em ~1 a 2 GB Full HD 1080p!`;
+        dom.videoFile.value = '';
+        return;
+      }
+
+      if (preset === 'direct' && !['mp4', 'm4v', 'webm', 'mov'].includes(ext)) {
+        dom.videoFileHint.innerHTML = `⚠ Arquivo <strong>.${ext.toUpperCase()}</strong> não toca direto no navegador! Converta antes no <strong>CONVERTER-PARA-MP4-LEVE.bat</strong> no PC (fica em MP4 Full HD rapidinho!) ou mude o seletor acima para <strong>Converter p/ MP4 Leve 720p</strong>.`;
+        dom.videoFile.value = '';
+        return;
+      }
 
       state.localVideoBlobUrl = '';
       state.localVideoFileName = file.name;
       dom.videoFileHint.textContent = '';
       if (dom.transcodeBox) dom.transcodeBox.hidden = false;
-      if (dom.transcodeLabel) dom.transcodeLabel.textContent = `⬆ Enviando ${file.name} (${fmtMB(file.size)}) para o servidor...`;
+      if (dom.transcodeLabel) dom.transcodeLabel.textContent = `☁️ Preparando envio de ${file.name} (${fmtMB(file.size)})...`;
       if (dom.transcodePct) dom.transcodePct.textContent = '0%';
       if (dom.transcodeFill) dom.transcodeFill.style.width = '0%';
       if (dom.btnSubmit) dom.btnSubmit.disabled = true;
 
-      const xhr = new XMLHttpRequest();
-      xhr.open('POST', `/api/upload-video?preset=${encodeURIComponent(preset)}&ext=${encodeURIComponent(ext)}`);
-      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      const uploadViaServerFallback = () => {
+        const startedAt = Date.now();
+        if (dom.transcodeLabel) dom.transcodeLabel.textContent = `⬆ Enviando ${file.name} (${fmtMB(file.size)}) para a Nuvem...`;
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', `/api/upload-video?preset=${encodeURIComponent(preset)}&ext=${encodeURIComponent(ext)}`);
+        xhr.setRequestHeader('Content-Type', 'application/octet-stream');
 
-      xhr.upload.onprogress = (ev) => {
-        if (!ev.lengthComputable) return;
-        const pct = Math.round((ev.loaded / ev.total) * 100);
-        if (dom.transcodePct) dom.transcodePct.textContent = `${pct}%`;
-        if (dom.transcodeFill) dom.transcodeFill.style.width = `${pct}%`;
-      };
+        xhr.upload.onprogress = (ev) => {
+          if (!ev.lengthComputable) return;
+          const pct = Math.round((ev.loaded / ev.total) * 100);
+          const elapsedSec = Math.max(0.5, (Date.now() - startedAt) / 1000);
+          const bps = ev.loaded / elapsedSec;
+          const eta = bps > 0 ? fmtEta((ev.total - ev.loaded) / bps) : '';
+          const speedMBs = (bps / (1024 * 1024)).toFixed(1);
+          if (dom.transcodePct) dom.transcodePct.textContent = `${pct}%`;
+          if (dom.transcodeFill) dom.transcodeFill.style.width = `${pct}%`;
+          if (dom.transcodeLabel) {
+            dom.transcodeLabel.textContent = `⬆ Enviando ${fmtMB(ev.loaded)} / ${fmtMB(ev.total)} (${speedMBs} MB/s${eta ? ` · falta ${eta}` : ''})`;
+          }
+        };
 
-      xhr.onerror = () => {
-        if (dom.btnSubmit) dom.btnSubmit.disabled = false;
-        if (dom.transcodeBox) dom.transcodeBox.hidden = true;
-        state.localVideoBlobUrl = URL.createObjectURL(file);
-        dom.videoFileHint.textContent = `⚠ Falha no envio ao servidor — usando prévia local temporária (${file.name}).`;
-      };
-
-      xhr.onload = () => {
-        let res = null;
-        try { res = JSON.parse(xhr.responseText); } catch {}
-        if (xhr.status !== 200 || !res || !res.ok || !res.jobId) {
+        xhr.onerror = () => {
           if (dom.btnSubmit) dom.btnSubmit.disabled = false;
           if (dom.transcodeBox) dom.transcodeBox.hidden = true;
-          dom.videoFileHint.textContent = `⚠ ${(res && res.error) || 'Erro ao enviar vídeo.'}`;
-          return;
-        }
+          dom.videoFileHint.textContent = `⚠ Falha de conexão durante o envio (${file.name}). Tente novamente ou suba direto na Backblaze B2 e clique em "☁️ Escolher Vídeo na Nuvem".`;
+        };
 
-        if (dom.transcodeLabel) {
-          dom.transcodeLabel.textContent = preset === 'direct'
-            ? '☁️ Otimizando início rápido (sem metadados) e salvando na Nuvem Privada Backblaze B2...'
-            : res.ffmpegAvailable
-              ? `⚙️ Convertendo para MP4 leve (${preset} H.264 · sem metadados) e salvando na Nuvem...`
-              : '⏳ Salvando vídeo no servidor...';
-        }
-        if (dom.transcodePct) dom.transcodePct.textContent = '5%';
-        if (dom.transcodeFill) dom.transcodeFill.style.width = '5%';
+        xhr.onload = () => {
+          let res = null;
+          try { res = JSON.parse(xhr.responseText); } catch {}
+          if (xhr.status !== 200 || !res || !res.ok || !res.jobId) {
+            if (dom.btnSubmit) dom.btnSubmit.disabled = false;
+            if (dom.transcodeBox) dom.transcodeBox.hidden = true;
+            dom.videoFileHint.textContent = `⚠ ${(res && res.error) || 'Erro ao enviar vídeo.'}`;
+            return;
+          }
 
-        const poll = setInterval(async () => {
-          try {
-            const sr = await fetch(`/api/upload-status?id=${encodeURIComponent(res.jobId)}`, { cache: 'no-store' });
-            const sj = await sr.json();
-            if (!sr.ok || !sj || !sj.job) throw new Error('Status perdido');
-            const job = sj.job;
-            if (dom.transcodePct) dom.transcodePct.textContent = `${job.progress}%`;
-            if (dom.transcodeFill) dom.transcodeFill.style.width = `${job.progress}%`;
+          if (res.directMediaUrl) {
+            if (dom.btnSubmit) dom.btnSubmit.disabled = false;
+            dom.videoUrl.value = res.directMediaUrl;
+            if (dom.transcodePct) dom.transcodePct.textContent = '100%';
+            if (dom.transcodeFill) dom.transcodeFill.style.width = '100%';
+            if (dom.transcodeLabel) dom.transcodeLabel.textContent = '✅ Vídeo salvo na Nuvem Permanente (100% Apenas Play)!';
+            dom.videoFileHint.innerHTML = `✅ Salvo na <strong>Nuvem Privada Backblaze B2</strong> (${fmtMB(file.size)}) · 100% Apenas Play (Download bloqueado)!`;
+            refreshVideoServerInfo();
+            window.CineFluxToast?.('☁️ Vídeo salvo na sua Nuvem Backblaze B2 (100% Apenas Play)!');
+            return;
+          }
 
-            if (job.status === 'done') {
-              clearInterval(poll);
-              if (dom.btnSubmit) dom.btnSubmit.disabled = false;
-              dom.videoUrl.value = job.mediaUrl;
-              const savedText = job.savedPercent > 0
-                ? ` (-${job.savedPercent}% mais leve!)`
-                : ' (otimizado p/ streaming)';
-              const isCloudPrivate = String(job.mediaUrl || '').startsWith('/api/cloud-video');
-              dom.videoFileHint.innerHTML = isCloudPrivate
-                ? `✅ Salvo na <strong>Nuvem Privada Backblaze B2</strong> (${fmtMB(job.finalSize)}) · 100% Apenas Play (Download bloqueado)!`
-                : job.converted
-                  ? `✅ MP4 leve pronto: <strong>${fmtMB(job.originalSize)} → ${fmtMB(job.finalSize)}${savedText}</strong> · Link preenchido!`
-                  : `✅ Vídeo salvo (${fmtMB(job.finalSize)}) · Link preenchido!`;
-              if (dom.transcodeLabel) dom.transcodeLabel.textContent = isCloudPrivate ? '✅ Vídeo salvo na Nuvem Permanente (100% Apenas Play)!' : '✅ Conversão para MP4 concluída!';
-              refreshVideoServerInfo();
-              window.CineFluxToast?.(isCloudPrivate ? '☁️ Vídeo salvo na sua Nuvem Backblaze B2 (100% Apenas Play)!' : '🎬 Vídeo convertido para MP4 leve e salvo no servidor!');
-            } else if (job.status === 'error') {
+          if (dom.transcodeLabel) {
+            dom.transcodeLabel.textContent = preset === 'direct'
+              ? '☁️ Salvando na Nuvem Privada Backblaze B2...'
+              : res.ffmpegAvailable
+                ? `⚙️ Convertendo para MP4 leve (${preset} H.264 · sem metadados) e salvando na Nuvem...`
+                : '⏳ Salvando vídeo no servidor...';
+          }
+          if (dom.transcodePct) dom.transcodePct.textContent = '5%';
+          if (dom.transcodeFill) dom.transcodeFill.style.width = '5%';
+
+          const poll = setInterval(async () => {
+            try {
+              const sr = await fetch(`/api/upload-status?id=${encodeURIComponent(res.jobId)}`, { cache: 'no-store' });
+              const sj = await sr.json();
+              if (!sr.ok || !sj || !sj.job) throw new Error('Status perdido');
+              const job = sj.job;
+              if (dom.transcodePct) dom.transcodePct.textContent = `${job.progress}%`;
+              if (dom.transcodeFill) dom.transcodeFill.style.width = `${job.progress}%`;
+
+              if (job.status === 'done') {
+                clearInterval(poll);
+                if (dom.btnSubmit) dom.btnSubmit.disabled = false;
+                dom.videoUrl.value = job.mediaUrl;
+                const savedText = job.savedPercent > 0
+                  ? ` (-${job.savedPercent}% mais leve!)`
+                  : ' (otimizado p/ streaming)';
+                const isCloudPrivate = String(job.mediaUrl || '').startsWith('/api/cloud-video');
+                dom.videoFileHint.innerHTML = isCloudPrivate
+                  ? `✅ Salvo na <strong>Nuvem Privada Backblaze B2</strong> (${fmtMB(job.finalSize)}) · 100% Apenas Play (Download bloqueado)!`
+                  : job.converted
+                    ? `✅ MP4 leve pronto: <strong>${fmtMB(job.originalSize)} → ${fmtMB(job.finalSize)}${savedText}</strong> · Link preenchido!`
+                    : `✅ Vídeo salvo (${fmtMB(job.finalSize)}) · Link preenchido!`;
+                if (dom.transcodeLabel) dom.transcodeLabel.textContent = isCloudPrivate ? '✅ Vídeo salvo na Nuvem Permanente (100% Apenas Play)!' : '✅ Conversão para MP4 concluída!';
+                refreshVideoServerInfo();
+                window.CineFluxToast?.(isCloudPrivate ? '☁️ Vídeo salvo na sua Nuvem Backblaze B2 (100% Apenas Play)!' : '🎬 Vídeo convertido para MP4 leve e salvo no servidor!');
+              } else if (job.status === 'error') {
+                clearInterval(poll);
+                if (dom.btnSubmit) dom.btnSubmit.disabled = false;
+                if (dom.transcodeBox) dom.transcodeBox.hidden = true;
+                dom.videoFileHint.textContent = `⚠ ${job.error || 'Falha na conversão para MP4.'}`;
+              }
+            } catch {
               clearInterval(poll);
               if (dom.btnSubmit) dom.btnSubmit.disabled = false;
               if (dom.transcodeBox) dom.transcodeBox.hidden = true;
-              dom.videoFileHint.textContent = `⚠ ${job.error || 'Falha na conversão para MP4.'}`;
+              dom.videoFileHint.textContent = '⚠ Conexão perdida durante a conversão.';
             }
-          } catch {
-            clearInterval(poll);
-            if (dom.btnSubmit) dom.btnSubmit.disabled = false;
-            if (dom.transcodeBox) dom.transcodeBox.hidden = true;
-            dom.videoFileHint.textContent = '⚠ Conexão perdida durante a conversão.';
-          }
-        }, 900);
+          }, 900);
+        };
+
+        xhr.send(file);
       };
 
-      xhr.send(file);
+      // FAST PATH: Direct Browser -> Backblaze B2 Presigned PUT (up to 5 GB, maximum internet speed, ZERO Render timeout!)
+      if (preset === 'direct') {
+        try {
+          const preRes = await fetch('/api/cloud-presign', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ext, size: file.size })
+          });
+          const pre = await preRes.json();
+          if (preRes.ok && pre && pre.ok && pre.uploadUrl) {
+            const startedAt = Date.now();
+            const xhr = new XMLHttpRequest();
+            xhr.open('PUT', pre.uploadUrl);
+            xhr.setRequestHeader('Content-Type', ext === 'webm' ? 'video/webm' : 'video/mp4');
+
+            xhr.upload.onprogress = (ev) => {
+              if (!ev.lengthComputable) return;
+              const pct = Math.round((ev.loaded / ev.total) * 100);
+              const elapsedSec = Math.max(0.5, (Date.now() - startedAt) / 1000);
+              const bps = ev.loaded / elapsedSec;
+              const eta = bps > 0 ? fmtEta((ev.total - ev.loaded) / bps) : '';
+              const speedMBs = (bps / (1024 * 1024)).toFixed(1);
+              if (dom.transcodePct) dom.transcodePct.textContent = `${pct}%`;
+              if (dom.transcodeFill) dom.transcodeFill.style.width = `${pct}%`;
+              if (dom.transcodeLabel) {
+                dom.transcodeLabel.textContent = `☁️ Enviando direto p/ Nuvem B2: ${fmtMB(ev.loaded)} / ${fmtMB(ev.total)} (${speedMBs} MB/s${eta ? ` · falta ${eta}` : ''})`;
+              }
+            };
+
+            xhr.onerror = () => {
+              // Automatic fallback via zero-disk Render pass-through if CORS blocked direct PUT
+              uploadViaServerFallback();
+            };
+
+            xhr.onload = () => {
+              if (xhr.status >= 200 && xhr.status < 300) {
+                if (dom.btnSubmit) dom.btnSubmit.disabled = false;
+                dom.videoUrl.value = pre.playUrl;
+                if (dom.transcodePct) dom.transcodePct.textContent = '100%';
+                if (dom.transcodeFill) dom.transcodeFill.style.width = '100%';
+                if (dom.transcodeLabel) dom.transcodeLabel.textContent = '✅ Salvo direto na Nuvem Permanente Backblaze B2 (100% Apenas Play)!';
+                dom.videoFileHint.innerHTML = `✅ Enviado direto para <strong>${pre.bucket}</strong> (${fmtMB(file.size)}) · 100% Apenas Play (Download bloqueado)!`;
+                refreshVideoServerInfo();
+                window.CineFluxToast?.('☁️ Vídeo salvo na sua Nuvem Backblaze B2 (100% Apenas Play)!');
+              } else {
+                uploadViaServerFallback();
+              }
+            };
+
+            xhr.send(file);
+            return;
+          }
+        } catch {
+          // Fall through cleanly to zero-disk server pass-through
+        }
+      }
+
+      uploadViaServerFallback();
     });
 
     // Episodes builder actions

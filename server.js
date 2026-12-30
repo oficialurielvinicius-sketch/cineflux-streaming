@@ -358,6 +358,44 @@ async function listCloudS3Videos() {
   };
 }
 
+// Generate AWS SigV4 Query-String Presigned PUT URL for Direct Browser -> Backblaze B2/S3/R2 Upload (up to 5 GB, zero Render disk/timeout!)
+function createPresignedS3PutUrl(objectKey, expiresSec = 3600) {
+  const ep = new URL(S3_CONFIG.endpoint.startsWith('http') ? S3_CONFIG.endpoint : `https://${S3_CONFIG.endpoint}`);
+  const cleanKey = String(objectKey || '').replace(/^\/+/, '');
+  const canonicalUri = `/${encodeS3Segment(S3_CONFIG.bucket)}/${cleanKey.split('/').map(encodeS3Segment).join('/')}`;
+  const now = new Date();
+  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
+  const dateStamp = amzDate.slice(0, 8);
+  const region = getS3Region();
+  const scope = `${dateStamp}/${region}/s3/aws4_request`;
+
+  const queryParams = [
+    ['X-Amz-Algorithm', 'AWS4-HMAC-SHA256'],
+    ['X-Amz-Credential', `${S3_CONFIG.accessKeyId}/${scope}`],
+    ['X-Amz-Date', amzDate],
+    ['X-Amz-Expires', String(expiresSec)],
+    ['X-Amz-SignedHeaders', 'host']
+  ];
+  const canonicalQueryString = queryParams
+    .map(([k, v]) => `${encodeS3Segment(k)}=${encodeS3Segment(v)}`)
+    .join('&');
+
+  const canonicalHeaders = `host:${ep.host}\n`;
+  const signedHeaders = 'host';
+  const canonicalRequest = `PUT\n${canonicalUri}\n${canonicalQueryString}\n${canonicalHeaders}\n${signedHeaders}\nUNSIGNED-PAYLOAD`;
+
+  const hashHex = (v) => crypto.createHash('sha256').update(v).digest('hex');
+  const hmac = (k, v) => crypto.createHmac('sha256', k).update(v).digest();
+  const stringToSign = `AWS4-HMAC-SHA256\n${amzDate}\n${scope}\n${hashHex(canonicalRequest)}`;
+  const kDate = hmac(`AWS4${S3_CONFIG.secretAccessKey}`, dateStamp);
+  const kRegion = hmac(kDate, region);
+  const kService = hmac(kRegion, 's3');
+  const kSigning = hmac(kService, 'aws4_request');
+  const signature = crypto.createHmac('sha256', kSigning).update(stringToSign).digest('hex');
+
+  return `https://${ep.host}${canonicalUri}?${canonicalQueryString}&X-Amz-Signature=${signature}`;
+}
+
 // Delete an object from private Backblaze B2 / S3 / R2 bucket when a movie is deleted
 async function deleteCloudS3Video(objectKey) {
   if (!isCloudS3Enabled() || !objectKey) return false;
@@ -1267,11 +1305,101 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // 5d0. Direct Browser -> Backblaze B2 / S3 Presigned PUT Upload URL (up to 5 GB, zero Render disk/timeout!)
+  if (pathname === '/api/cloud-presign' && req.method === 'POST') {
+    if (!isCloudS3Enabled()) {
+      return sendJson(res, 503, { ok: false, error: 'Nuvem S3/Backblaze B2 não configurada.' });
+    }
+    try {
+      const body = await readJsonBody(req, 32 * 1024);
+      const rawExt = String(body.ext || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 6) || 'mp4';
+      const allowedExt = ['mp4', 'm4v', 'webm', 'mov'].includes(rawExt) ? rawExt : 'mp4';
+      const size = Number(body.size || 0);
+      const maxDirectBytes = 5000 * 1024 * 1024; // Backblaze B2 / S3 single PUT limit: 5 GB
+      if (size > maxDirectBytes) {
+        return sendJson(res, 413, { ok: false, error: 'Arquivo maior que 5 GB. Converta em MP4 Full HD 1080p com CONVERTER-PARA-MP4-LEVE.bat (~1 a 2 GB).' });
+      }
+      const key = `vid-${crypto.randomBytes(8).toString('hex')}.${allowedExt}`;
+      const uploadUrl = createPresignedS3PutUrl(key, 3600);
+      const playUrl = S3_CONFIG.publicUrl
+        ? `${S3_CONFIG.publicUrl}/${key}`
+        : `/api/cloud-video?key=${encodeURIComponent(key)}`;
+      return sendJson(res, 200, {
+        ok: true,
+        key,
+        uploadUrl,
+        playUrl,
+        bucket: S3_CONFIG.bucket,
+        maxBytes: maxDirectBytes
+      });
+    } catch (err) {
+      return sendJson(res, 500, { ok: false, error: err.message });
+    }
+  }
+
   // 5d. Video Upload + Automatic Lightweight MP4 Conversion (H.264 + AAC + faststart + Zero Metadata)
   if (pathname === '/api/upload-video' && req.method === 'POST') {
     const preset = parsedUrl.searchParams.get('preset') || '720p';
     const rawExt = String(parsedUrl.searchParams.get('ext') || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 6) || 'mp4';
-    const maxVideoBytes = 1500 * 1024 * 1024; // up to 1.5 GB streamed directly to disk
+    const maxVideoBytes = 5000 * 1024 * 1024; // up to 5 GB!
+    const contentLength = Number(req.headers['content-length'] || 0);
+
+    // Zero-Disk Streaming Pass-Through directly into Backblaze B2 when preset === 'direct' & Content-Length is known!
+    if (preset === 'direct' && isCloudS3Enabled() && contentLength > 1024 && contentLength <= maxVideoBytes) {
+      const https = require('https');
+      const allowedExt = ['mp4', 'm4v', 'webm', 'mov'].includes(rawExt) ? rawExt : 'mp4';
+      const outName = `vid-${crypto.randomBytes(8).toString('hex')}.${allowedExt}`;
+      const contentType = allowedExt === 'webm' ? 'video/webm' : 'video/mp4';
+      const signed = buildS3SigV4Headers('PUT', outName, {
+        'content-disposition': 'inline',
+        'content-type': contentType
+      }, 'UNSIGNED-PAYLOAD');
+
+      const jobId = `job_${crypto.randomBytes(8).toString('hex')}`;
+      const upReq = https.request({
+        hostname: signed.ep.hostname,
+        port: signed.ep.port || 443,
+        path: signed.canonicalUri,
+        method: 'PUT',
+        headers: {
+          ...signed.headers,
+          'Content-Length': contentLength
+        }
+      }, (upRes) => {
+        let upBody = '';
+        upRes.on('data', (c) => { upBody += c.toString('utf8'); });
+        upRes.on('end', () => {
+          if (upRes.statusCode >= 200 && upRes.statusCode < 300) {
+            const mediaUrl = S3_CONFIG.publicUrl
+              ? `${S3_CONFIG.publicUrl}/${outName}`
+              : `/api/cloud-video?key=${encodeURIComponent(outName)}`;
+            transcodeJobs.set(jobId, {
+              jobId,
+              status: 'done',
+              progress: 100,
+              preset: 'direct',
+              originalSize: contentLength,
+              finalSize: contentLength,
+              savedPercent: 0,
+              mediaUrl,
+              converted: false,
+              error: ''
+            });
+            setTimeout(() => transcodeJobs.delete(jobId), 30 * 60 * 1000);
+            sendJson(res, 200, { ok: true, jobId, originalSize: contentLength, ffmpegAvailable: Boolean(FFMPEG_BIN), directMediaUrl: mediaUrl });
+          } else {
+            sendJson(res, 502, { ok: false, error: `Falha ao salvar na nuvem Backblaze B2 (${upRes.statusCode}): ${upBody.slice(0, 160)}` });
+          }
+        });
+      });
+      upReq.on('error', (err) => {
+        if (!res.headersSent) sendJson(res, 502, { ok: false, error: `Erro de conexão com a nuvem: ${err.message}` });
+      });
+      req.on('aborted', () => { try { upReq.destroy(); } catch {} });
+      req.pipe(upReq);
+      return;
+    }
+
     const tmpPath = path.join(MEDIA_DIR, `tmp_${crypto.randomBytes(8).toString('hex')}.${rawExt}`);
 
     try {
@@ -1287,7 +1415,7 @@ const server = http.createServer(async (req, res) => {
           aborted = true;
           ws.destroy();
           try { fs.unlinkSync(tmpPath); } catch {}
-          sendJson(res, 413, { ok: false, error: 'Arquivo excede o limite de 1.5 GB.' });
+          sendJson(res, 413, { ok: false, error: 'Arquivo excede o limite de 5 GB por vídeo.' });
           req.destroy();
           return;
         }
