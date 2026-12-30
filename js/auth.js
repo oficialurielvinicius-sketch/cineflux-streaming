@@ -975,6 +975,16 @@ window.CineFluxAuth = (function () {
     // Global entry triggers
     dom.btnNavAuth?.addEventListener('click', () => openModal('register', 'email'));
     dom.btnNavLogin?.addEventListener('click', () => openModal('login', 'email'));
+    document.getElementById('btn-mobile-auth')?.addEventListener('click', () => {
+      const dr = document.getElementById('mobile-drawer');
+      if (dr) dr.hidden = true;
+      if (state.currentUser) {
+        if (!state.currentUser.cpfHash) openCpfLinkModal();
+        else openAccountModal();
+      } else {
+        openModal('register', 'email');
+      }
+    });
     dom.btnPopoverAccount?.addEventListener('click', () => {
       document.getElementById('profile-popover').hidden = true;
       openAccountModal();

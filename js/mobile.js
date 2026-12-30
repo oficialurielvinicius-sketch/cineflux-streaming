@@ -150,7 +150,18 @@
 
   function registerServiceWorker() {
     if ('serviceWorker' in navigator && (location.protocol === 'http:' || location.protocol === 'https:')) {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
+      navigator.serviceWorker.register('/sw.js?v=20260430').then((reg) => {
+        try { reg.update(); } catch {}
+      }).catch(() => {});
+      let refreshed = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (refreshed) return;
+        refreshed = true;
+        if (!sessionStorage.getItem('cineflux_sw_reloaded_v20260430')) {
+          sessionStorage.setItem('cineflux_sw_reloaded_v20260430', '1');
+          window.location.reload();
+        }
+      });
     }
   }
 
@@ -320,11 +331,36 @@
     };
 
     btnOpenSheet?.addEventListener('click', () => {
-      if (sheet) sheet.hidden = false;
+      if (sheet) {
+        const cpfTile = document.getElementById('sheet-btn-cpf');
+        const user = window.CineFluxAuth?.getCurrentUser();
+        if (cpfTile) {
+          if (user && !user.cpfHash) {
+            cpfTile.hidden = false;
+            cpfTile.innerHTML = '<strong>🪪 Informar CPF (7 Dias Grátis)</strong><span>Vincule seu CPF agora para liberar o Play</span>';
+          } else if (!user) {
+            cpfTile.hidden = false;
+            cpfTile.innerHTML = '<strong>🎁 Cadastrar com CPF (7 Dias Grátis)</strong><span>Crie sua conta para dar Play nos filmes</span>';
+          } else {
+            cpfTile.hidden = true;
+          }
+        }
+        sheet.hidden = false;
+      }
     });
     btnCloseSheet?.addEventListener('click', closeSheet);
     sheet?.addEventListener('click', (e) => {
       if (e.target === sheet) closeSheet();
+    });
+
+    document.getElementById('sheet-btn-cpf')?.addEventListener('click', () => {
+      closeSheet();
+      const user = window.CineFluxAuth?.getCurrentUser();
+      if (user && !user.cpfHash) {
+        window.CineFluxAuth?.openCpfLinkModal();
+      } else {
+        window.CineFluxAuth?.openModal('register', 'email');
+      }
     });
 
     // Bottom Tab: Postar Filme (respects Admin-Only Upload mode!)

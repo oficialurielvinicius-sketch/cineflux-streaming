@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>CINEFLUX App — Filmes, Séries & Animes 4K</title>
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -14,8 +14,8 @@
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#07080d">
   <link rel="apple-touch-icon" href="assets/icons/app-icon-512.jpg">
-  <link rel="stylesheet" href="css/styles.css">
-  <link rel="stylesheet" href="css/mobile.css">
+  <link rel="stylesheet" href="css/styles.css?v=20260430">
+  <link rel="stylesheet" href="css/mobile.css?v=20260430">
 </head>
 <body class="is-mobile-app">
   <!-- Native Mobile App Splash Screen -->
@@ -220,7 +220,9 @@
         <button class="mobile-nav-link" data-nav="bombando" type="button">Rankings</button>
         <button class="mobile-nav-link" data-nav="minha-lista" type="button">Minha Lista</button>
         <button class="mobile-nav-link" id="btn-mobile-add-media" type="button" style="color:#ff8e94;">+ Adicionar Filme / Série</button>
-        <button class="mobile-nav-link" id="btn-mobile-billing" type="button" style="color:#fde68a;">👑 Planos & 7 Dias Grátis</button>
+        <button class="mobile-nav-link" id="btn-mobile-auth" type="button" style="color:#93c5fd;">👤 Criar Conta / Entrar (CPF)</button>
+        <button class="mobile-nav-link" id="btn-mobile-billing" type="button" style="color:#fde68a;">👑 Planos &amp; 7 Dias Grátis</button>
+        <a class="mobile-nav-link" href="/instalar" style="color:#86efac;">📲 Instalar App no Celular</a>
       </div>
     </div>
   </div>
@@ -1692,16 +1694,16 @@
   <!-- HLS.js for adaptive .m3u8 streaming (Bunny Stream / Cloudflare Stream — 100% Play Only!) -->
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js" defer></script>
   <!-- Scripts loaded sequentially (sync.js first for transparent real-time PC <-> Mobile sync!) -->
-  <script src="js/sync.js"></script>
-  <script src="js/data.js"></script>
-  <script src="js/tmdb.js"></script>
-  <script src="js/auth.js"></script>
-  <script src="js/studio.js"></script>
-  <script src="js/billing.js"></script>
-  <script src="js/features.js"></script>
-  <script src="js/admin.js"></script>
-  <script src="js/player.js"></script>
-  <script src="js/app.js"></script>
+  <script src="js/sync.js?v=20260430"></script>
+  <script src="js/data.js?v=20260430"></script>
+  <script src="js/tmdb.js?v=20260430"></script>
+  <script src="js/auth.js?v=20260430"></script>
+  <script src="js/studio.js?v=20260430"></script>
+  <script src="js/billing.js?v=20260430"></script>
+  <script src="js/features.js?v=20260430"></script>
+  <script src="js/admin.js?v=20260430"></script>
+  <script src="js/player.js?v=20260430"></script>
+  <script src="js/app.js?v=20260430"></script>
 
   <!-- ===================================================================== -->
   <!-- NATIVE MOBILE FIXED BOTTOM NAVIGATION BAR                             -->
@@ -1737,9 +1739,13 @@
         <button id="btn-close-sheet" class="icon-btn" type="button" aria-label="Fechar">✕</button>
       </div>
       <div class="sheet-grid">
+        <button id="sheet-btn-cpf" class="sheet-tile sheet-tile-highlight" type="button" hidden style="grid-column: 1 / -1;">
+          <strong>🪪 Informar CPF (7 Dias Grátis)</strong>
+          <span>Vincule seu CPF agora para liberar o Play</span>
+        </button>
         <button id="sheet-btn-auth" class="sheet-tile" type="button">
-          <strong>👤 Minha Conta</strong>
-          <span>Entrar, Cadastrar ou Dados</span>
+          <strong>👤 Minha Conta / CPF</strong>
+          <span>Cadastrar, Entrar ou Dados</span>
         </button>
         <button id="sheet-btn-profiles" class="sheet-tile" type="button">
           <strong>🎭 Perfis & Kids</strong>
@@ -1799,6 +1805,6 @@
     </div>
   </div>
 
-  <script src="js/mobile.js"></script>
+  <script src="js/mobile.js?v=20260430"></script>
 </body>
 </html>

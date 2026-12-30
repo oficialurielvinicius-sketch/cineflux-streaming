@@ -1194,8 +1194,8 @@ const server = http.createServer(async (req, res) => {
       apkAvailable: hasApk,
       apkSizeMB,
       apkUrl: hasApk ? `${origin}/download/CINEFLUX.apk` : null,
-      latestApkVersion: '2.1.0',
-      latestApkNotes: '📺 Tela horizontal automática em tela cheia · ⭐ Nota IMDb & sinopse automática · 🎬 Conversor MP4 leve · 🕶️ Anonimato extremo',
+      latestApkVersion: '2.2.0',
+      latestApkNotes: '🪪 Cadastro com CPF (7 dias grátis por CPF) · 📱 Layout 100% responsivo no celular · ☁️ Nuvem Privada Backblaze B2 · 📺 Tela horizontal automática',
       videoServer: getMediaStorageStats(),
       connectedClients: sseClients.size,
       dbVersion: db.version
@@ -1913,7 +1913,15 @@ const server = http.createServer(async (req, res) => {
     }
     const ext = path.extname(filePath).toLowerCase();
     const contentType = MIME_TYPES[ext] || 'application/octet-stream';
-    const headers = { 'Content-Type': contentType, 'Cache-Control': 'no-cache' };
+    const isDynamicAsset = ext === '.html' || ext === '.js' || ext === '.css' || ext === '.webmanifest';
+    const headers = {
+      'Content-Type': contentType,
+      'Cache-Control': isDynamicAsset ? 'no-store, no-cache, must-revalidate, max-age=0' : 'public, max-age=86400'
+    };
+    if (isDynamicAsset) {
+      headers.Pragma = 'no-cache';
+      headers.Expires = '0';
+    }
     if (relPath === '/sw.js') headers['Service-Worker-Allowed'] = '/';
     res.writeHead(200, headers);
     fs.createReadStream(filePath).pipe(res);

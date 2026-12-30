@@ -5654,16 +5654,16 @@ input:-webkit-autofill:focus {
     padding: 10px;
   }
   .poster-card {
-    flex: 0 0 156px;
+    flex: 0 0 144px;
   }
   .top10-item {
-    flex: 0 0 212px;
+    flex: 0 0 200px;
   }
   .top10-item .poster-card {
-    flex: 0 0 150px;
+    flex: 0 0 142px;
   }
   .continue-card {
-    flex: 0 0 264px;
+    flex: 0 0 248px;
   }
   .player-volume-slider, .player-top-badges {
     display: none;
@@ -5673,5 +5673,247 @@ input:-webkit-autofill:focus {
   }
   .player-popover {
     min-width: 265px;
+  }
+}
+
+/* ==========================================================================
+   FULL MOBILE WEB RESPONSIVENESS (320px - 768px — Link accessed on Phone!)
+   ========================================================================== */
+html, body {
+  max-width: 100vw;
+  overflow-x: clip;
+}
+
+@media (max-width: 768px) {
+  .navbar {
+    height: 60px;
+    padding-inline: 12px;
+    gap: 8px;
+  }
+  .navbar-left {
+    gap: 8px;
+    min-width: 0;
+  }
+  .navbar-right {
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .brand-mark {
+    width: 30px;
+    height: 30px;
+    font-size: 0.82rem;
+    border-radius: 8px;
+  }
+  .brand-name {
+    font-size: 1.12rem;
+  }
+  /* Hide secondary icons on narrow mobile navbar (all available in Drawer / Account Sheet!) */
+  #btn-notifications,
+  #btn-open-mobile-app,
+  #btn-open-settings,
+  #btn-nav-billing,
+  .nav-add-btn,
+  .nav-login-cta {
+    display: none !important;
+  }
+  .search-pill {
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    justify-content: center;
+  }
+  .nav-auth-cta {
+    padding: 8px 12px;
+    font-size: 0.78rem;
+    white-space: nowrap;
+  }
+  .profile-chip {
+    padding: 3px 6px 3px 3px;
+  }
+
+  /* Hero section cleanly scaled for phones */
+  .hero {
+    height: auto;
+    min-height: min(74dvh, 520px);
+    padding-top: 64px;
+  }
+  .hero-content-wrap {
+    padding: 20px 16px 26px;
+    gap: 16px;
+  }
+  .hero-title {
+    font-size: clamp(1.75rem, 7.6vw, 2.55rem);
+    line-height: 1.06;
+  }
+  .hero-meta-row {
+    gap: 6px;
+    font-size: 0.78rem;
+  }
+  .hero-synopsis {
+    font-size: 0.88rem;
+    line-height: 1.5;
+    -webkit-line-clamp: 3;
+  }
+  .hero-actions {
+    flex-wrap: wrap;
+    gap: 10px;
+    width: 100%;
+  }
+  .hero-actions .btn {
+    padding: 11px 16px;
+    font-size: 0.86rem;
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  /* Rows & Catalog Grids */
+  .container-fluid {
+    padding-inline: 14px;
+  }
+  .carousel-arrow {
+    display: none !important;
+  }
+  .browse-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .browse-filters {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .browse-filters .filter-select {
+    flex: 1 1 44%;
+    min-width: 0;
+  }
+  .browse-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .view-browse {
+    padding-top: 82px;
+  }
+
+  /* Auth & CPF Modal — full-width scrollable, never clips, iOS no-zoom 16px inputs */
+  .modal-backdrop {
+    padding: 10px;
+  }
+  .modal-backdrop.auth-modal-backdrop,
+  .modal-backdrop.billing-modal-backdrop,
+  .modal-backdrop.studio-modal-backdrop {
+    align-items: flex-start;
+    padding: 10px 10px calc(24px + env(safe-area-inset-bottom, 0px));
+  }
+  .modal-shell,
+  .modal-shell.modal-shell-auth,
+  .modal-shell.modal-shell-billing,
+  .modal-shell.modal-shell-studio,
+  .modal-shell.modal-shell-sm {
+    width: 100%;
+    max-width: 100%;
+    max-height: calc(100dvh - 20px);
+    border-radius: 18px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .auth-body {
+    padding: 18px 16px 32px;
+  }
+  .auth-header {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding-right: 40px;
+    margin-bottom: 14px;
+  }
+  .auth-heading {
+    font-size: 1.28rem;
+  }
+  .auth-sub {
+    font-size: 0.84rem;
+  }
+  .text-input,
+  .text-area,
+  .filter-select {
+    font-size: 16px;
+  }
+  .ddi-select {
+    max-width: 96px;
+    flex-shrink: 0;
+  }
+  .otp-grid {
+    gap: 6px;
+  }
+  .otp-box {
+    height: 46px;
+    font-size: 1.2rem;
+  }
+
+  /* Studio, Billing, Detail & Admin forms cleanly stacked */
+  .studio-body,
+  .billing-body,
+  .settings-body {
+    padding: 18px 15px 28px;
+  }
+  .studio-header,
+  .billing-head-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    padding-right: 36px;
+  }
+  .studio-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .studio-grid-2,
+  .card-mini-grid,
+  .admin-two-col {
+    grid-template-columns: 1fr;
+  }
+  .studio-video-upload-controls {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .studio-preset-select,
+  .studio-cloud-btn,
+  .file-upload-pill {
+    width: 100%;
+    justify-content: center;
+  }
+  .modal-hero {
+    height: 240px;
+    padding: 16px;
+  }
+  .modal-content-grid {
+    padding: 12px 16px 24px;
+  }
+  .modal-section {
+    padding: 16px;
+  }
+  .episode-row {
+    grid-template-columns: 20px 92px 1fr;
+    gap: 8px;
+    padding: 10px;
+  }
+  .manage-item-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .manage-actions {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .inline-link-form {
+    width: 100%;
+    flex-direction: column;
+  }
+  .footer-links-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 18px;
+  }
+  .footer-bottom {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
   }
 }

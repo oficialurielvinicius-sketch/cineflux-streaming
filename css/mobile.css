@@ -53,8 +53,25 @@ body.is-mobile-app .navbar {
 body.is-mobile-app .main-nav,
 body.is-mobile-app .site-footer,
 body.is-mobile-app #btn-mobile-menu,
-body.is-mobile-app #btn-nav-add-media {
+body.is-mobile-app #btn-nav-add-media,
+body.is-mobile-app #btn-notifications,
+body.is-mobile-app #btn-open-settings,
+body.is-mobile-app #btn-nav-billing {
   display: none !important;
+}
+
+@media (max-width: 440px) {
+  body.is-mobile-app .sync-pill {
+    display: none !important;
+  }
+}
+
+.sheet-tile-highlight {
+  background: linear-gradient(135deg, rgba(229, 9, 20, 0.2), rgba(245, 158, 11, 0.18)) !important;
+  border: 1px solid rgba(251, 191, 36, 0.55) !important;
+}
+.sheet-tile-highlight strong {
+  color: #fde68a !important;
 }
 
 body.is-mobile-app .brand-mark {
