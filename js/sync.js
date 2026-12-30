@@ -196,25 +196,38 @@
         const serverData = json.data || {};
         let appliedAny = false;
 
-        // Apply existing server state onto this device
+        const hasJsonItems = (str) => {
+          if (typeof str !== 'string') return false;
+          try { const a = JSON.parse(str); return Array.isArray(a) && a.length > 0; } catch { return false; }
+        };
+
+        // Apply existing server state onto this device (NEVER let an empty server [] wipe real local titles/accounts!)
         for (const [k, v] of Object.entries(serverData)) {
           if (SYNC_KEYS.has(k) && v !== undefined && v !== null) {
             const before = localStorage.getItem(k);
+            if ((k === 'cineflux_custom_titles_v1' || k === 'cineflux_accounts_v1') && !hasJsonItems(v) && hasJsonItems(before)) {
+              continue; // Keep local movies/accounts and seed them UP to server below!
+            }
             applyRemoteKey(k, v, false);
             if (localStorage.getItem(k) !== before) appliedAny = true;
           }
         }
 
-        // Seed any local keys that server didn't have yet
+        // Seed any local keys that server didn't have yet (or had empty [] while this device has real movies!)
         const toSeed = {};
         let hasSeed = false;
         SYNC_KEYS.forEach((k) => {
-          if (serverData[k] === undefined) {
-            const localVal = localStorage.getItem(k);
-            if (localVal !== null) {
+          const localVal = localStorage.getItem(k);
+          if (localVal === null) return;
+          const isProtectedArr = k === 'cineflux_custom_titles_v1' || k === 'cineflux_accounts_v1';
+          if (isProtectedArr) {
+            if (hasJsonItems(localVal) && !hasJsonItems(serverData[k])) {
               toSeed[k] = stripDeviceLocalFields(k, localVal);
               hasSeed = true;
             }
+          } else if (serverData[k] === undefined) {
+            toSeed[k] = stripDeviceLocalFields(k, localVal);
+            hasSeed = true;
           }
         });
 

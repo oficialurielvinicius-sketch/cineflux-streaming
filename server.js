@@ -794,7 +794,109 @@ function loadDb() {
   }
 }
 
-function saveDb() {
+const CLOUD_DB_KEY = '_system/cineflux-db.json';
+let cloudDbSaveTimer = null;
+
+function isNonEmptyJsonArray(val) {
+  if (typeof val !== 'string') return false;
+  try {
+    const p = JSON.parse(val);
+    return Array.isArray(p) && p.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+async function saveDbToCloudB2Now() {
+  if (!isCloudS3Enabled()) return;
+  try {
+    const https = require('https');
+    const payloadBuf = Buffer.from(JSON.stringify(db), 'utf8');
+    const payloadHash = crypto.createHash('sha256').update(payloadBuf).digest('hex');
+    const signed = buildS3SigV4Headers('PUT', CLOUD_DB_KEY, {
+      'content-type': 'application/json; charset=utf-8'
+    }, payloadHash);
+
+    await new Promise((resolve) => {
+      const req = https.request({
+        hostname: signed.ep.hostname,
+        port: signed.ep.port || 443,
+        path: signed.canonicalUri,
+        method: 'PUT',
+        headers: {
+          ...signed.headers,
+          'Content-Length': payloadBuf.length
+        }
+      }, (res) => {
+        res.resume();
+        res.on('end', () => {
+          if (res.statusCode >= 200 && res.statusCode < 300) {
+            console.log(`[CINEFLUX Cloud DB] Saved v${db.version} to Backblaze B2 (${payloadBuf.length} bytes)`);
+          } else {
+            console.error(`[CINEFLUX Cloud DB] Save failed HTTP ${res.statusCode}`);
+          }
+          resolve();
+        });
+      });
+      req.on('error', (err) => {
+        console.error('[CINEFLUX Cloud DB] Save error:', err.message);
+        resolve();
+      });
+      req.end(payloadBuf);
+    });
+  } catch (err) {
+    console.error('[CINEFLUX Cloud DB] Unexpected save error:', err.message);
+  }
+}
+
+function scheduleCloudDbSave() {
+  if (!isCloudS3Enabled()) return;
+  clearTimeout(cloudDbSaveTimer);
+  cloudDbSaveTimer = setTimeout(() => { saveDbToCloudB2Now(); }, 350);
+}
+
+async function loadDbFromCloudB2() {
+  if (!isCloudS3Enabled()) return false;
+  try {
+    const https = require('https');
+    const emptySha = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+    const signed = buildS3SigV4Headers('GET', CLOUD_DB_KEY, {}, emptySha);
+    const body = await new Promise((resolve) => {
+      const req = https.request({
+        hostname: signed.ep.hostname,
+        port: signed.ep.port || 443,
+        path: signed.canonicalUri,
+        method: 'GET',
+        headers: signed.headers
+      }, (res) => {
+        if (res.statusCode !== 200) {
+          res.resume();
+          res.on('end', () => resolve(null));
+          return;
+        }
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+      });
+      req.on('error', () => resolve(null));
+      req.end();
+    });
+    if (!body) return false;
+    const parsed = JSON.parse(body);
+    if (parsed && typeof parsed === 'object' && parsed.data) {
+      db = parsed;
+      if (!db.cpfTrials || typeof db.cpfTrials !== 'object') db.cpfTrials = {};
+      saveDbLocalOnly();
+      console.log(`[CINEFLUX Cloud DB] Restored v${db.version} from Backblaze B2 (${Object.keys(db.data).length} keys, ${Object.keys(db.cpfTrials).length} CPFs)`);
+      return true;
+    }
+  } catch (err) {
+    console.error('[CINEFLUX Cloud DB] Load failed:', err.message);
+  }
+  return false;
+}
+
+function saveDbLocalOnly() {
   try {
     if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
     const tmp = DB_FILE + '.tmp';
@@ -803,6 +905,11 @@ function saveDb() {
   } catch (err) {
     console.error('[CINEFLUX DB] Failed to save db:', err.message);
   }
+}
+
+function saveDb() {
+  saveDbLocalOnly();
+  scheduleCloudDbSave();
 }
 
 function getPublicOrigin(req) {
@@ -1205,6 +1312,7 @@ const server = http.createServer(async (req, res) => {
       latestTvApkVersion: '1.0.0',
       latestApkNotes: '🪪 Cadastro com CPF (7 dias grátis por CPF) · 📱 Layout 100% responsivo no celular · ☁️ Nuvem Privada Backblaze B2 · 📺 Tela horizontal automática',
       videoServer: getMediaStorageStats(),
+      cloudDbPermanent: isCloudS3Enabled(),
       connectedClients: sseClients.size,
       dbVersion: db.version
     });
@@ -1477,10 +1585,19 @@ const server = http.createServer(async (req, res) => {
     try {
       const body = await readJsonBody(req);
       const incoming = body.data || {};
+      const clientId = body.clientId || 'seed';
       let changed = false;
+      const seededKeys = [];
       for (const [k, v] of Object.entries(incoming)) {
-        if (k.startsWith('cineflux_') && !PRIVATE_NEVER_SYNC_KEYS.has(k) && db.data[k] === undefined && v !== null && v !== undefined) {
+        if (!k.startsWith('cineflux_') || PRIVATE_NEVER_SYNC_KEYS.has(k) || v === null || v === undefined) continue;
+        const isProtectedArray = k === 'cineflux_custom_titles_v1' || k === 'cineflux_accounts_v1';
+        const serverEmptyArr = isProtectedArray && !isNonEmptyJsonArray(db.data[k]);
+        const incomingHasItems = isProtectedArray && isNonEmptyJsonArray(v);
+        // Never seed empty [] over empty; DO accept real movies/accounts if server started fresh!
+        if (isProtectedArray && !incomingHasItems) continue;
+        if (db.data[k] === undefined || (serverEmptyArr && incomingHasItems)) {
           db.data[k] = sanitizeSyncValue(k, v);
+          seededKeys.push(k);
           changed = true;
         }
       }
@@ -1488,6 +1605,18 @@ const server = http.createServer(async (req, res) => {
         db.version += 1;
         db.updatedAt = Date.now();
         saveDb();
+        // Broadcast restored keys live to every connected TV, Phone & PC immediately!
+        for (const sk of seededKeys) {
+          broadcastSSE({
+            type: 'sync',
+            key: sk,
+            value: db.data[sk],
+            label: sk === 'cineflux_custom_titles_v1' ? 'Catálogo sincronizado' : 'Dados sincronizados',
+            senderId: sk === 'cineflux_custom_titles_v1' ? 'anonymous' : clientId,
+            version: db.version,
+            connectedClients: sseClients.size
+          }, clientId);
+        }
       }
       return sendJson(res, 200, { ok: true, version: db.version, data: db.data });
     } catch (err) {
@@ -1958,15 +2087,19 @@ const server = http.createServer(async (req, res) => {
   });
 });
 
-server.listen(PORT, '0.0.0.0', () => {
-  const ip = getLocalIPv4();
-  console.log('\n  =====================================================');
-  console.log('   CINEFLUX — Servidor Coligado PC <-> Celular ATIVO!');
-  console.log('  =====================================================');
-  console.log(`   Site PC:      http://localhost:${PORT}`);
-  console.log(`   App Celular:  http://${ip}:${PORT}/app`);
-  console.log(`   Link Whats:   http://${ip}:${PORT}/instalar`);
-  console.log(`   Banco Shared: ${DB_FILE}`);
-  console.log(`   Vídeos MP4:   ${MEDIA_DIR} (FFmpeg: ${FFMPEG_BIN ? 'ATIVO' : 'OFFLINE'})`);
-  console.log('  =====================================================\n');
-});
+(async function startCineFluxServer() {
+  await loadDbFromCloudB2();
+  server.listen(PORT, '0.0.0.0', () => {
+    const ip = getLocalIPv4();
+    console.log('\n  =====================================================');
+    console.log('   CINEFLUX — Servidor Coligado PC <-> Celular <-> TV!');
+    console.log('  =====================================================');
+    console.log(`   Site PC:      http://localhost:${PORT}`);
+    console.log(`   App Celular:  http://${ip}:${PORT}/app`);
+    console.log(`   App Smart TV: http://${ip}:${PORT}/tv`);
+    console.log(`   Link Whats:   http://${ip}:${PORT}/instalar`);
+    console.log(`   Banco Shared: ${isCloudS3Enabled() ? `Backblaze B2 Permanente (${S3_CONFIG.bucket})` : DB_FILE}`);
+    console.log(`   Vídeos MP4:   ${MEDIA_DIR} (FFmpeg: ${FFMPEG_BIN ? 'ATIVO' : 'OFFLINE'})`);
+    console.log('  =====================================================\n');
+  });
+})();
