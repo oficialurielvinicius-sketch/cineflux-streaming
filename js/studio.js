@@ -5,6 +5,119 @@
  */
 window.CineFluxStudio = (function () {
   const STORAGE_KEY = 'cineflux_custom_titles_v1';
+  // Strictly device-local secret ownership tokens (NEVER synced to server, NEVER shared, NEVER exported)
+  const PRIVATE_KEYS_STORAGE = 'cineflux_private_upload_keys_v1';
+  const STRIP_IDENTITY_FIELDS = [
+    'ownerId', 'ownerName', 'author', 'authorName', 'addedBy', 'addedById',
+    'addedByName', 'accountId', 'profileId', 'email', 'phone', 'uploader',
+    'uploaderId', 'uploaderName', 'ip', 'deviceId', 'userAgent', 'createdAt'
+  ];
+
+  // Synchronous FIPS 180-4 SHA-256 for zero-knowledge anonymous ownership verification
+  function sha256Sync(str) {
+    const utf8 = unescape(encodeURIComponent(String(str)));
+    const words = [];
+    for (let i = 0; i < utf8.length; i++) {
+      words[i >> 2] |= utf8.charCodeAt(i) << (24 - (i % 4) * 8);
+    }
+    const bitLen = utf8.length * 8;
+    words[bitLen >> 5] |= 0x80 << (24 - (bitLen % 32));
+    words[((bitLen + 64 >> 9) << 4) + 15] = bitLen;
+
+    const K = [
+      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+    ];
+    let H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    const rrot = (n, x) => (x >>> n) | (x << (32 - n));
+    const W = new Array(64);
+
+    for (let i = 0; i < words.length; i += 16) {
+      let [a, b, c, d, e, f, g, h] = H;
+      for (let j = 0; j < 64; j++) {
+        if (j < 16) W[j] = words[i + j] | 0;
+        else {
+          const s0 = rrot(7, W[j - 15]) ^ rrot(18, W[j - 15]) ^ (W[j - 15] >>> 3);
+          const s1 = rrot(17, W[j - 2]) ^ rrot(19, W[j - 2]) ^ (W[j - 2] >>> 10);
+          W[j] = (W[j - 16] + s0 + W[j - 7] + s1) | 0;
+        }
+        const S1 = rrot(6, e) ^ rrot(11, e) ^ rrot(25, e);
+        const ch = (e & f) ^ (~e & g);
+        const t1 = (h + S1 + ch + K[j] + W[j]) | 0;
+        const S0 = rrot(2, a) ^ rrot(13, a) ^ rrot(22, a);
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        const t2 = (S0 + maj) | 0;
+        h = g; g = f; f = e; e = (d + t1) | 0;
+        d = c; c = b; b = a; a = (t1 + t2) | 0;
+      }
+      H = [(H[0] + a) | 0, (H[1] + b) | 0, (H[2] + c) | 0, (H[3] + d) | 0, (H[4] + e) | 0, (H[5] + f) | 0, (H[6] + g) | 0, (H[7] + h) | 0];
+    }
+    return H.map((x) => (x >>> 0).toString(16).padStart(8, '0')).join('');
+  }
+
+  function generateRandomSecret() {
+    if (window.crypto && window.crypto.getRandomValues) {
+      const buf = new Uint8Array(32);
+      window.crypto.getRandomValues(buf);
+      return [...buf].map((b) => b.toString(16).padStart(2, '0')).join('');
+    }
+    return sha256Sync(`${Math.random()}::${Date.now()}::${Math.random()}`);
+  }
+
+  function computeAnonHash(titleId, secret) {
+    return sha256Sync(`CINEFLUX_ANON_V1::${titleId}::${secret}`);
+  }
+
+  function loadPrivateKeys() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(PRIVATE_KEYS_STORAGE) || '{}');
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function savePrivateKeys(map) {
+    try {
+      localStorage.setItem(PRIVATE_KEYS_STORAGE, JSON.stringify(map));
+    } catch {}
+  }
+
+  function registerLocalSecretFor(titleId) {
+    const keys = loadPrivateKeys();
+    const secret = generateRandomSecret();
+    keys[titleId] = secret;
+    savePrivateKeys(keys);
+    return computeAnonHash(titleId, secret);
+  }
+
+  function removeLocalSecretFor(titleId) {
+    const keys = loadPrivateKeys();
+    if (keys[titleId]) {
+      delete keys[titleId];
+      savePrivateKeys(keys);
+    }
+  }
+
+  function hasLocalOwnership(item) {
+    if (!item || !item.id || !item.anonKeyHash) return false;
+    const keys = loadPrivateKeys();
+    const secret = keys[item.id];
+    if (!secret) return false;
+    return computeAnonHash(item.id, secret) === item.anonKeyHash;
+  }
+
+  function stripIdentityFields(item) {
+    const clean = { ...item, isCustom: true, isAnonymous: true };
+    STRIP_IDENTITY_FIELDS.forEach((f) => { delete clean[f]; });
+    return clean;
+  }
 
   const GENRE_OPTIONS = [
     'Ação', 'Ficção Científica', 'Suspense', 'Terror', 'Drama',
@@ -123,31 +236,46 @@ window.CineFluxStudio = (function () {
       const o = state.getCurrentOwner();
       if (o && o.id) return o;
     }
-    return { id: 'uriel', name: 'Uriel' };
+    return { id: 'guest', name: 'Anônimo' };
   }
 
   function canManage(item) {
     if (!item) return false;
     if (window.CineFluxAdmin && window.CineFluxAdmin.isAdminUnlocked()) return true;
     if (!item.isCustom) return false;
-    const active = getActiveOwner();
-    return Boolean(item.ownerId && item.ownerId === active.id);
+    return hasLocalOwnership(item);
   }
 
   /* ========================================================================
-     PERSISTENCE & IMAGE COMPRESSION
+     PERSISTENCE & IMAGE COMPRESSION (Zero-Knowledge Anonymous Scrubbing)
      ======================================================================== */
   function loadCustomTitles() {
     try {
       const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+      const active = getActiveOwner();
+      let needsCleanSave = false;
+
       state.customTitles = Array.isArray(raw)
-        ? raw.map((item) => ({
-            ...item,
-            isCustom: true,
-            ownerId: item.ownerId || 'uriel',
-            ownerName: item.ownerName || 'Uriel'
-          }))
+        ? raw.map((item) => {
+            let hadLegacyIdentity = STRIP_IDENTITY_FIELDS.some((f) => item[f] !== undefined);
+            let anonKeyHash = item.anonKeyHash || '';
+
+            // Seamless one-time migration: if legacy item belonged to this profile, issue a private local secret and wipe all identity fields
+            if (!anonKeyHash && item.ownerId && item.ownerId === active.id) {
+              anonKeyHash = registerLocalSecretFor(item.id);
+              needsCleanSave = true;
+            }
+            if (hadLegacyIdentity || !item.isAnonymous) needsCleanSave = true;
+
+            const clean = stripIdentityFields(item);
+            if (anonKeyHash) clean.anonKeyHash = anonKeyHash;
+            return clean;
+          })
         : [];
+
+      if (needsCleanSave) {
+        saveCustomTitles();
+      }
     } catch (e) {
       state.customTitles = [];
     }
@@ -353,7 +481,7 @@ window.CineFluxStudio = (function () {
   function populateFormForEdit(item, options = {}) {
     const isAdmin = Boolean(options.asAdmin || (window.CineFluxAdmin && window.CineFluxAdmin.isAdminUnlocked()));
     if (!isAdmin && !canManage(item)) {
-      window.CineFluxToast?.(`Somente ${item.ownerName || 'o autor'} pode editar este título.`);
+      window.CineFluxToast?.('Ação bloqueada: publicação protegida por anonimato.');
       return false;
     }
     state.editingId = item.id;
@@ -439,30 +567,34 @@ window.CineFluxStudio = (function () {
     const isAdmin = Boolean(window.CineFluxAdmin && window.CineFluxAdmin.isAdminUnlocked());
     const existingItem = state.editingId ? state.customTitles.find((t) => t.id === state.editingId) : null;
     if (existingItem && !isAdmin && !canManage(existingItem)) {
-      window.CineFluxToast?.(`Ação bloqueada: somente ${existingItem.ownerName || 'o autor'} pode alterar este título.`);
+      window.CineFluxToast?.('Ação bloqueada: publicação protegida por anonimato.');
       return;
     }
 
-    const activeOwner = getActiveOwner();
     const editingBase = state.editingBaseItem;
-    const id = state.editingId || `custom-${Date.now()}`;
+    const id = state.editingId || `anon-${generateRandomSecret().slice(0, 14)}`;
     if (state.localVideoBlobUrl) {
       sessionBlobUrls[id] = state.localVideoBlobUrl;
     }
+
+    // Preserve existing anonymous hash when editing, or generate a brand-new independent 256-bit local token for new uploads
+    const anonKeyHash = (existingItem && existingItem.anonKeyHash)
+      ? existingItem.anonKeyHash
+      : registerLocalSecretFor(id);
 
     const badges = [quality === '4K' ? '4K UHD' : 'FULL HD'];
     if (audio.includes('Dublado') && audio.includes('Legendado')) badges.push('DUB / LEG');
     else if (audio.includes('Dublado')) badges.push('DUBLADO PT-BR');
     else badges.push('LEGENDADO');
-    badges.push(editingBase ? 'EDITADO ADMIN' : 'ADICIONADO');
+    badges.push(editingBase ? 'CATÁLOGO ATUALIZADO' : 'ANÔNIMO');
 
+    // ZERO identity fields saved (no name, no profileId, no accountId, no email, no phone, no IP, no exact timestamp)
     const item = {
       id,
       isCustom: true,
+      isAnonymous: true,
+      anonKeyHash,
       replacesBaseId: editingBase ? editingBase.id : (existingItem ? existingItem.replacesBaseId : null),
-      ownerId: existingItem ? existingItem.ownerId : activeOwner.id,
-      ownerName: existingItem ? existingItem.ownerName : (isAdmin ? 'Admin' : activeOwner.name),
-      createdAt: existingItem ? existingItem.createdAt : new Date().toLocaleDateString('pt-BR'),
       title,
       country: (dom.country && dom.country.value) || 'Brasil',
       type: state.selectedType,
@@ -476,7 +608,7 @@ window.CineFluxStudio = (function () {
       audio,
       genres,
       hubs,
-      tagline: 'Adicionado ao seu catálogo CINEFLUX',
+      tagline: 'Disponível no catálogo CINEFLUX',
       synopsis,
       cast,
       director,
@@ -511,10 +643,10 @@ window.CineFluxStudio = (function () {
       const idx = state.customTitles.findIndex((t) => t.id === state.editingId);
       if (idx >= 0) state.customTitles[idx] = item;
       else state.customTitles.unshift(item);
-      window.CineFluxToast?.(`"${title}" atualizado com sucesso!`);
+      window.CineFluxToast?.(`"${title}" atualizado (privacidade anônima mantida)!`);
     } else {
       state.customTitles.unshift(item);
-      window.CineFluxToast?.(`"${title}" publicado na plataforma CINEFLUX!`);
+      window.CineFluxToast?.(`🕶️ "${title}" publicado de forma 100% anônima!`);
     }
 
     saveCustomTitles();
@@ -548,6 +680,7 @@ window.CineFluxStudio = (function () {
       const hasBlob = !!sessionBlobUrls[item.id];
       const srcBadge = hasBlob ? 'Arquivo Local' : hasYt ? 'YouTube' : 'Stream MP4';
       const isOwner = canManage(item);
+      const isLocalKeyHolder = hasLocalOwnership(item);
       return `
         <div class="manage-item-row">
           <img class="manage-thumb" src="${item.poster}" alt="${item.title}">
@@ -560,7 +693,7 @@ window.CineFluxStudio = (function () {
             </div>
             <p class="manage-meta">
               ${item.year} · ★ ${item.score} · ${item.durationLabel} ·
-              <span class="owner-tag ${isOwner ? 'is-me' : ''}">Enviado por ${item.ownerName || 'Autor'}${isOwner ? ' (Você)' : ''}</span>
+              <span class="owner-tag ${isLocalKeyHolder ? 'is-me' : ''}">🕶️ Publicação Anônima${isLocalKeyHolder ? ' · Chave local ativa' : ''}</span>
             </p>
           </div>
           <div class="manage-actions">
@@ -568,7 +701,7 @@ window.CineFluxStudio = (function () {
             ${isOwner
               ? `<button class="btn btn-glass btn-sm" data-studio-edit="${item.id}" type="button">✏ Editar</button>
                  <button class="btn btn-ghost-sm manage-del-btn" data-studio-delete="${item.id}" type="button">🗑 Apagar</button>`
-              : `<span class="owner-lock-pill" title="Somente ${item.ownerName || 'o autor'} pode apagar ou editar">🔒 Somente ${item.ownerName || 'o autor'}</span>`
+              : `<span class="owner-lock-pill" title="Identidade oculta por privacidade. Somente o aparelho que publicou ou o Admin pode alterar.">🔒 Identidade Oculta</span>`
             }
           </div>
         </div>
@@ -581,7 +714,7 @@ window.CineFluxStudio = (function () {
     const target = state.customTitles.find((t) => t.id === id);
     if (!target) return;
     if (!canManage(target)) {
-      window.CineFluxToast?.(`Ação bloqueada: somente ${target.ownerName || 'quem enviou'} pode apagar "${target.title}".`);
+      window.CineFluxToast?.('Ação bloqueada: somente o aparelho que publicou ou o Admin pode apagar este título.');
       return;
     }
 
@@ -589,7 +722,7 @@ window.CineFluxStudio = (function () {
     dom.confirmThumb.src = target.poster;
     dom.confirmThumb.alt = target.title;
     dom.confirmTitle.textContent = target.title;
-    dom.confirmMeta.textContent = `Enviado por você (${target.ownerName}) · ${target.year} · ${target.durationLabel}`;
+    dom.confirmMeta.textContent = `🕶️ Publicação 100% Anônima · ${target.year} · ${target.durationLabel}`;
     dom.confirmModal.hidden = false;
     document.body.classList.add('no-scroll');
   }
@@ -618,11 +751,12 @@ window.CineFluxStudio = (function () {
     }
     if (!canManage(target)) {
       closeConfirmModal();
-      window.CineFluxToast?.(`Ação bloqueada: somente ${target.ownerName || 'quem enviou'} pode apagar este título.`);
+      window.CineFluxToast?.('Ação bloqueada: publicação protegida por anonimato.');
       return;
     }
 
     state.customTitles = state.customTitles.filter((t) => t.id !== id);
+    removeLocalSecretFor(id);
     delete sessionBlobUrls[id];
     if (state.editingId === id) resetForm();
 
@@ -832,16 +966,21 @@ window.CineFluxStudio = (function () {
     dom.confirmModal.addEventListener('click', (e) => { if (e.target === dom.confirmModal) closeConfirmModal(); });
     dom.btnConfirmDelete.addEventListener('click', executeConfirmedDelete);
 
-    // Export / Import JSON catalog backup
+    // Export / Import JSON catalog backup (strictly scrubbed of all identity & key fields)
     dom.btnExportJson.addEventListener('click', () => {
-      const blob = new Blob([JSON.stringify(state.customTitles, null, 2)], { type: 'application/json' });
+      const anonymizedExport = state.customTitles.map((t) => {
+        const clean = stripIdentityFields(t);
+        delete clean.anonKeyHash;
+        return clean;
+      });
+      const blob = new Blob([JSON.stringify(anonymizedExport, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'cineflux-meu-catalogo.json';
+      a.download = 'cineflux-catalogo-anonimo.json';
       a.click();
       URL.revokeObjectURL(url);
-      window.CineFluxToast?.('Catálogo exportado em JSON!');
+      window.CineFluxToast?.('Catálogo anônimo exportado em JSON!');
     });
 
     dom.importJsonInput.addEventListener('change', () => {
@@ -855,22 +994,18 @@ window.CineFluxStudio = (function () {
           const valid = parsed.filter((x) => x && x.title && x.id);
           const existingIds = new Set(state.customTitles.map((x) => x.id));
           let added = 0;
-          const activeOwner = getActiveOwner();
           valid.forEach((item) => {
             if (!existingIds.has(item.id)) {
-              state.customTitles.unshift({
-                ...item,
-                isCustom: true,
-                ownerId: item.ownerId || activeOwner.id,
-                ownerName: item.ownerName || activeOwner.name
-              });
+              const clean = stripIdentityFields(item);
+              clean.anonKeyHash = registerLocalSecretFor(clean.id);
+              state.customTitles.unshift(clean);
               added++;
             }
           });
           saveCustomTitles();
           notifyCatalogChange();
           renderManageList();
-          window.CineFluxToast?.(`${added} títulos importados com sucesso!`);
+          window.CineFluxToast?.(`${added} títulos importados de forma 100% anônima!`);
         } catch (err) {
           window.CineFluxToast?.('Arquivo JSON inválido.');
         }
@@ -923,7 +1058,7 @@ window.CineFluxStudio = (function () {
       return;
     }
     if (!isAdmin && !canManage(item)) {
-      window.CineFluxToast?.(`Ação bloqueada: somente ${item.ownerName || 'o autor'} pode editar este título.`);
+      window.CineFluxToast?.('Ação bloqueada: publicação protegida por anonimato.');
       return;
     }
     state.returnToAdminAfterClose = Boolean(options.returnToAdmin);

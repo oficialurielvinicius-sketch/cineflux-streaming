@@ -263,8 +263,12 @@ window.CineFluxAdmin = (function () {
       }
     } catch {}
 
-    // If base/TMDB title, add to deletedIds so it's completely removed from storefront
-    if (!wasCustom && !state.config.deletedIds.includes(id)) {
+    // If base/TMDB title (or an Admin-edited override of a base title), also add to deletedIds so it stays deleted
+    const isBaseCatalogItem = Boolean(
+      (target && target.replacesBaseId) ||
+      (window.CINEFLUX_DATA && Array.isArray(window.CINEFLUX_DATA.catalog) && window.CINEFLUX_DATA.catalog.some((x) => x.id === id))
+    );
+    if ((!wasCustom || isBaseCatalogItem) && !state.config.deletedIds.includes(id)) {
       state.config.deletedIds.push(id);
       state.config.hiddenIds = state.config.hiddenIds.filter((x) => x !== id);
       saveConfig();
@@ -498,7 +502,7 @@ window.CineFluxAdmin = (function () {
                 <div class="manage-title-line">
                   <strong>${escapeHtml(item.title)}</strong>
                   <span class="tech-badge tech-violet">${item.type}</span>
-                  ${item.isCustom ? `<span class="tech-badge tech-dub">Postado por ${escapeHtml(item.ownerName || 'Autor')}</span>` : '<span class="tech-badge">Catálogo Base</span>'}
+                  ${item.isCustom ? '<span class="tech-badge tech-dub">🕶️ Publicação Anônima</span>' : '<span class="tech-badge">Catálogo Base</span>'}
                   ${isHidden ? '<span class="tech-badge tech-4k">OCULTO</span>' : ''}
                 </div>
                 <p class="manage-meta">${item.year} · ★ ${item.score} · ${item.country || 'Intl'} · ${(item.genres || []).join(', ')}</p>
@@ -815,7 +819,7 @@ window.CineFluxAdmin = (function () {
     const data = {};
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (k && k.startsWith('cineflux_') && k !== ADMIN_VAULT_KEY) {
+      if (k && k.startsWith('cineflux_') && k !== ADMIN_VAULT_KEY && k !== 'cineflux_private_upload_keys_v1') {
         data[k] = localStorage.getItem(k);
       }
     }

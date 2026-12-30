@@ -587,6 +587,14 @@
         <!-- TAB 1: CREATE / EDIT MEDIA -->
         <div id="studio-panel-create" class="studio-layout">
           <form id="form-add-media" class="studio-form" novalidate>
+            <div class="studio-anon-banner" role="note">
+              <span class="anon-shield-ico" aria-hidden="true">🕶️</span>
+              <div>
+                <strong>Publicação 100% Anônima &amp; Privada</strong>
+                <p>Seu nome, perfil, e-mail, telefone e IP nunca são salvos, enviados ao servidor nem exibidos. Ninguém consegue saber quem publicou.</p>
+              </div>
+            </div>
+
             <!-- Type Switcher -->
             <div class="studio-type-switcher" role="group" aria-label="Tipo de conteúdo">
               <button class="method-btn active" data-media-type="movie" type="button">🎬 Filme</button>
@@ -779,7 +787,7 @@
     <div class="modal-shell modal-shell-confirm">
       <button id="btn-close-confirm-delete" class="modal-close-btn" type="button" aria-label="Cancelar exclusão">✕</button>
       <div class="confirm-body">
-        <span class="eyebrow-tag" style="color:#fca5a5;">EXCLUIR TÍTULO · PERMISSÃO DO AUTOR</span>
+        <span class="eyebrow-tag" style="color:#fca5a5;">EXCLUIR PUBLICAÇÃO · CHAVE ANÔNIMA</span>
         <h2 id="confirm-delete-heading" class="confirm-heading">Apagar este filme da plataforma?</h2>
         <p class="confirm-sub">Esta ação remove o título do catálogo para todos os perfis e não pode ser desfeita.</p>
 

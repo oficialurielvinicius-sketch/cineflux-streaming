@@ -36,6 +36,30 @@ const MIME_TYPES = {
 };
 
 // Shared Platform Database (persisted to disk)
+const PRIVATE_NEVER_SYNC_KEYS = new Set(['cineflux_private_upload_keys_v1']);
+const UPLOADER_IDENTITY_FIELDS = [
+  'ownerId', 'ownerName', 'author', 'authorName', 'addedBy', 'addedById',
+  'addedByName', 'accountId', 'profileId', 'email', 'phone', 'uploader',
+  'uploaderId', 'uploaderName', 'ip', 'deviceId', 'userAgent', 'createdAt'
+];
+
+function sanitizeSyncValue(key, rawValue) {
+  if (key !== 'cineflux_custom_titles_v1' || typeof rawValue !== 'string') return rawValue;
+  try {
+    const arr = JSON.parse(rawValue);
+    if (!Array.isArray(arr)) return rawValue;
+    const scrubbed = arr.map((item) => {
+      if (!item || typeof item !== 'object') return item;
+      const copy = { ...item, isAnonymous: true };
+      for (const field of UPLOADER_IDENTITY_FIELDS) delete copy[field];
+      return copy;
+    });
+    return JSON.stringify(scrubbed);
+  } catch {
+    return rawValue;
+  }
+}
+
 let db = {
   version: 1,
   updatedAt: Date.now(),
@@ -49,6 +73,18 @@ function loadDb() {
       const parsed = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
       if (parsed && typeof parsed === 'object' && parsed.data) {
         db = parsed;
+        let scrubbed = false;
+        for (const privKey of PRIVATE_NEVER_SYNC_KEYS) {
+          if (db.data[privKey] !== undefined) { delete db.data[privKey]; scrubbed = true; }
+        }
+        if (typeof db.data.cineflux_custom_titles_v1 === 'string') {
+          const cleanVal = sanitizeSyncValue('cineflux_custom_titles_v1', db.data.cineflux_custom_titles_v1);
+          if (cleanVal !== db.data.cineflux_custom_titles_v1) {
+            db.data.cineflux_custom_titles_v1 = cleanVal;
+            scrubbed = true;
+          }
+        }
+        if (scrubbed) saveDb();
       }
     }
   } catch (err) {
@@ -229,31 +265,34 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
-  // 3. Push Sync Key Update (PC <-> Mobile Instant Propagation)
+  // 3. Push Sync Key Update (PC <-> Mobile Instant Propagation, Zero-Log Anonymous Uploads)
   if (pathname === '/api/sync' && req.method === 'POST') {
     try {
       const body = await readJsonBody(req);
       const { clientId, key, value, label } = body;
-      if (!key || typeof key !== 'string' || !key.startsWith('cineflux_')) {
+      if (!key || typeof key !== 'string' || !key.startsWith('cineflux_') || PRIVATE_NEVER_SYNC_KEYS.has(key)) {
         return sendJson(res, 400, { error: 'Invalid sync key' });
       }
 
-      if (value === null || value === undefined) {
+      const safeValue = (value === null || value === undefined) ? value : sanitizeSyncValue(key, value);
+
+      if (safeValue === null || safeValue === undefined) {
         delete db.data[key];
       } else {
-        db.data[key] = value;
+        db.data[key] = safeValue;
       }
       db.version += 1;
       db.updatedAt = Date.now();
       saveDb();
 
       // Push live update to every other connected PC / Mobile Phone immediately!
+      // For published videos, never expose senderId to other clients for strict publisher anonymity.
       broadcastSSE({
         type: 'sync',
         key,
-        value,
+        value: safeValue,
         label: label || key,
-        senderId: clientId || 'unknown',
+        senderId: key === 'cineflux_custom_titles_v1' ? 'anonymous' : (clientId || 'unknown'),
         version: db.version,
         connectedClients: sseClients.size
       }, clientId);
@@ -271,8 +310,8 @@ const server = http.createServer(async (req, res) => {
       const incoming = body.data || {};
       let changed = false;
       for (const [k, v] of Object.entries(incoming)) {
-        if (k.startsWith('cineflux_') && db.data[k] === undefined && v !== null && v !== undefined) {
-          db.data[k] = v;
+        if (k.startsWith('cineflux_') && !PRIVATE_NEVER_SYNC_KEYS.has(k) && db.data[k] === undefined && v !== null && v !== undefined) {
+          db.data[k] = sanitizeSyncValue(k, v);
           changed = true;
         }
       }

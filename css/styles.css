@@ -2784,6 +2784,35 @@ input:-webkit-autofill:focus {
   color: #a7f3d0;
 }
 
+.studio-anon-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.13), rgba(6, 182, 212, 0.08));
+  border: 1px solid rgba(52, 211, 153, 0.34);
+  margin-bottom: 4px;
+}
+.studio-anon-banner .anon-shield-ico {
+  font-size: 1.35rem;
+  line-height: 1;
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+.studio-anon-banner strong {
+  display: block;
+  font-size: 0.86rem;
+  color: #a7f3d0;
+  margin-bottom: 2px;
+}
+.studio-anon-banner p {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
 .owner-lock-pill {
   display: inline-flex;
   align-items: center;

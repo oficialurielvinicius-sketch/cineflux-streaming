@@ -673,7 +673,7 @@
             ${isAdminUnlocked
               ? `<button class="card-action-btn delete-action" data-admin-delete-id="${item.id}" type="button" title="Deletar filme (Administrador)" aria-label="Deletar ${item.title}">🗑</button>`
               : isOwner
-                ? `<button class="card-action-btn delete-action" data-delete-custom-id="${item.id}" type="button" title="Apagar filme (enviado por você)" aria-label="Apagar ${item.title}">🗑</button>`
+                ? `<button class="card-action-btn delete-action" data-delete-custom-id="${item.id}" type="button" title="Apagar sua publicação anônima" aria-label="Apagar ${item.title}">🗑</button>`
                 : ''
             }
             <button class="card-action-btn push-right" data-detail-id="${item.id}" type="button" title="Mais informações" aria-label="Detalhes">
@@ -1311,7 +1311,7 @@
                 ? `<button class="btn btn-glass" data-edit-custom-id="${item.id}" type="button">✏ Editar</button>
                    <button class="btn btn-danger-glass" data-delete-custom-id="${item.id}" type="button">🗑 Apagar Filme</button>`
                 : item.isCustom
-                  ? `<span class="owner-lock-pill" title="Somente ${item.ownerName || 'quem enviou'} pode apagar">🔒 Postado por ${item.ownerName || 'Autor'}</span>`
+                  ? `<span class="owner-lock-pill" title="Identidade de quem publicou protegida por anonimato extremo">🕶️ Publicação Anônima</span>`
                   : ''
             }
           </div>
@@ -1332,7 +1332,7 @@
         </div>
 
         <div class="modal-specs">
-          ${item.isCustom ? `<div><span class="spec-label">Enviado por: </span><span class="spec-value">${item.ownerName || 'Autor'}${isOwner ? ' (Você)' : ''}</span></div>` : ''}
+          ${item.isCustom ? `<div><span class="spec-label">Privacidade: </span><span class="spec-value">🕶️ Publicação 100% Anônima</span></div>` : ''}
           <div><span class="spec-label">País / Origem: </span><span class="spec-value">${item.country || 'Internacional'}</span></div>
           <div><span class="spec-label">Elenco: </span><span class="spec-value">${item.cast.map((c) => `<button type="button" class="person-link-btn" data-open-person="${c.replace(/"/g, '&quot;')}">${c}</button>`).join(', ')}</span></div>
           <div><span class="spec-label">Direção: </span><span class="spec-value"><button type="button" class="person-link-btn" data-open-person="${(item.director || '').replace(/"/g, '&quot;')}">${item.director}</button></span></div>

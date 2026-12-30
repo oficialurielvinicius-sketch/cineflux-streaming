@@ -65,7 +65,32 @@
     }
   }
 
+  const STRIP_UPLOAD_IDENTITY_FIELDS = [
+    'ownerId', 'ownerName', 'author', 'authorName', 'addedBy', 'addedById',
+    'addedByName', 'accountId', 'profileId', 'email', 'phone', 'uploader',
+    'uploaderId', 'uploaderName', 'ip', 'deviceId', 'userAgent', 'createdAt'
+  ];
+
+  function scrubAnonymousTitles(valStr) {
+    try {
+      const arr = JSON.parse(valStr || '[]');
+      if (!Array.isArray(arr)) return valStr;
+      const cleaned = arr.map((item) => {
+        if (!item || typeof item !== 'object') return item;
+        const copy = { ...item, isAnonymous: true };
+        STRIP_UPLOAD_IDENTITY_FIELDS.forEach((f) => { delete copy[f]; });
+        return copy;
+      });
+      return JSON.stringify(cleaned);
+    } catch {
+      return valStr;
+    }
+  }
+
   function stripDeviceLocalFields(key, valStr) {
+    if (key === 'cineflux_custom_titles_v1') {
+      return scrubAnonymousTitles(valStr);
+    }
     if (key !== 'cineflux_state_v1') return valStr;
     try {
       const obj = JSON.parse(valStr || '{}');
@@ -112,7 +137,8 @@
 
   function applyRemoteKey(key, value, notify = true, label = '', forceNotify = false) {
     if (!SYNC_KEYS.has(key) || value === undefined || value === null) return;
-    const finalStr = key === 'cineflux_state_v1' ? mergeSharedAppState(String(value)) : String(value);
+    const rawStr = key === 'cineflux_custom_titles_v1' ? scrubAnonymousTitles(String(value)) : String(value);
+    const finalStr = key === 'cineflux_state_v1' ? mergeSharedAppState(rawStr) : rawStr;
     const prevStr = localStorage.getItem(key);
 
     if (prevStr !== finalStr) {
