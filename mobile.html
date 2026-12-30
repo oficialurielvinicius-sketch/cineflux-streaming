@@ -797,6 +797,34 @@
               </div>
               <span id="media-video-file-hint" class="video-file-hint"></span>
               <div id="studio-video-server-info" class="studio-server-info-strip"></div>
+
+              <!-- Subtitles Upload (.SRT / .VTT — PT-BR & EN) -->
+              <div class="studio-sub-box">
+                <div class="studio-sub-title">💬 Legendas (.SRT ou .VTT — Opcional · Funciona no PC, Celular e Smart TV!)</div>
+                <div class="studio-grid-2">
+                  <div class="form-field">
+                    <label for="media-sub-pt">Legenda Português (PT-BR)</label>
+                    <div class="ep-url-row">
+                      <input id="media-sub-pt" type="text" class="text-input" placeholder="Cole link .vtt/.srt ou clique ao lado">
+                      <label class="btn btn-glass btn-sm ep-cloud-pick-btn" style="cursor:pointer;">
+                        📁 .SRT
+                        <input id="media-sub-pt-file" type="file" accept=".srt,.vtt,text/vtt,text/plain" hidden>
+                      </label>
+                    </div>
+                  </div>
+                  <div class="form-field">
+                    <label for="media-sub-en">Legenda Inglês (EN — opcional)</label>
+                    <div class="ep-url-row">
+                      <input id="media-sub-en" type="text" class="text-input" placeholder="Cole link .vtt/.srt ou clique ao lado">
+                      <label class="btn btn-glass btn-sm ep-cloud-pick-btn" style="cursor:pointer;">
+                        📁 .SRT
+                        <input id="media-sub-en-file" type="file" accept=".srt,.vtt,text/vtt,text/plain" hidden>
+                      </label>
+                    </div>
+                  </div>
+                </div>
+                <span id="media-sub-hint" class="video-file-hint"></span>
+              </div>
             </div>
 
             <!-- Synopsis -->
@@ -1435,6 +1463,24 @@
                     <button class="player-opt active" data-sub="pt-BR" type="button">Português (BR)</button>
                     <button class="player-opt" data-sub="en-US" type="button">Inglês</button>
                     <button class="player-opt" data-sub="off" type="button">Desativadas</button>
+                    <div class="player-sub-tools">
+                      <span class="player-sub-mini-label">Tamanho</span>
+                      <div class="player-sub-btn-row">
+                        <button class="player-mini-btn" data-sub-size="sm" type="button">P</button>
+                        <button class="player-mini-btn active" data-sub-size="md" type="button">M</button>
+                        <button class="player-mini-btn" data-sub-size="lg" type="button">G</button>
+                      </div>
+                      <span class="player-sub-mini-label">Sincronia: <b id="player-sub-offset-val">0.0s</b></span>
+                      <div class="player-sub-btn-row">
+                        <button class="player-mini-btn" data-sub-offset="-0.5" type="button">-0.5s</button>
+                        <button class="player-mini-btn" data-sub-offset="0" type="button">0s</button>
+                        <button class="player-mini-btn" data-sub-offset="0.5" type="button">+0.5s</button>
+                      </div>
+                      <label class="player-mini-upload">
+                        📁 Carregar .SRT / .VTT
+                        <input id="player-local-sub-file" type="file" accept=".srt,.vtt,text/vtt,text/plain" hidden>
+                      </label>
+                    </div>
                   </div>
                 </div>
               </div>

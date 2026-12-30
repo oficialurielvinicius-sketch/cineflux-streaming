@@ -227,6 +227,11 @@ window.CineFluxStudio = (function () {
     dom.transcodeFill = document.getElementById('studio-transcode-fill');
     dom.videoFileHint = document.getElementById('media-video-file-hint');
     dom.videoServerInfo = document.getElementById('studio-video-server-info');
+    dom.subPt = document.getElementById('media-sub-pt');
+    dom.subEn = document.getElementById('media-sub-en');
+    dom.subPtFile = document.getElementById('media-sub-pt-file');
+    dom.subEnFile = document.getElementById('media-sub-en-file');
+    dom.subHint = document.getElementById('media-sub-hint');
 
     dom.episodesBlock = document.getElementById('studio-episodes-block');
     dom.episodesBuilderList = document.getElementById('studio-episodes-list');
@@ -665,6 +670,13 @@ window.CineFluxStudio = (function () {
           <input type="text" class="text-input" data-ep-field="videoUrl" value="${(ep.videoUrl || '').replace(/"/g, '&quot;')}" placeholder="Link da Nuvem Backblaze B2, b2://arquivo.mp4 ou MP4 direto">
           <button type="button" class="btn btn-glass btn-sm ep-cloud-pick-btn" data-pick-ep-cloud="${idx}" title="Escolher vídeo já enviado na Backblaze B2">☁️ Nuvem</button>
         </div>
+        <div class="ep-url-row">
+          <input type="text" class="text-input" data-ep-field="subtitlePt" value="${((ep.subtitleUrls && ep.subtitleUrls['pt-BR']) || ep.subtitlePt || '').replace(/"/g, '&quot;')}" placeholder="💬 Legenda PT-BR do episódio (.SRT / .VTT — opcional)">
+          <label class="btn btn-glass btn-sm ep-cloud-pick-btn" style="cursor:pointer;" title="Enviar arquivo .SRT ou .VTT deste episódio">
+            💬 .SRT
+            <input type="file" accept=".srt,.vtt,text/vtt,text/plain" data-ep-sub-file="${idx}" hidden>
+          </label>
+        </div>
         <input type="text" class="text-input" data-ep-field="synopsis" value="${(ep.synopsis || '').replace(/"/g, '&quot;')}" placeholder="Sinopse curta do episódio">
       </div>
     `).join('');
@@ -672,13 +684,18 @@ window.CineFluxStudio = (function () {
 
   function syncEpisodesFromInputs() {
     const rows = dom.episodesBuilderList.querySelectorAll('.ep-builder-row');
-    state.episodes = [...rows].map((row, idx) => ({
-      number: idx + 1,
-      title: row.querySelector('[data-ep-field="title"]').value.trim() || `Episódio ${idx + 1}`,
-      duration: row.querySelector('[data-ep-field="duration"]').value.trim() || '45 min',
-      videoUrl: row.querySelector('[data-ep-field="videoUrl"]').value.trim(),
-      synopsis: row.querySelector('[data-ep-field="synopsis"]').value.trim() || `Episódio ${idx + 1}.`
-    }));
+    state.episodes = [...rows].map((row, idx) => {
+      const subPt = (row.querySelector('[data-ep-field="subtitlePt"]')?.value || '').trim();
+      return {
+        number: idx + 1,
+        title: row.querySelector('[data-ep-field="title"]').value.trim() || `Episódio ${idx + 1}`,
+        duration: row.querySelector('[data-ep-field="duration"]').value.trim() || '45 min',
+        videoUrl: row.querySelector('[data-ep-field="videoUrl"]').value.trim(),
+        subtitlePt: subPt,
+        subtitleUrls: subPt ? { 'pt-BR': subPt } : {},
+        synopsis: row.querySelector('[data-ep-field="synopsis"]').value.trim() || `Episódio ${idx + 1}.`
+      };
+    });
   }
 
   function setMediaType(type) {
@@ -739,6 +756,9 @@ window.CineFluxStudio = (function () {
     if (dom.legalTerms) dom.legalTerms.checked = false;
     if (dom.legalBox) dom.legalBox.classList.remove('is-error');
     dom.videoFileHint.textContent = '';
+    if (dom.subPt) dom.subPt.value = '';
+    if (dom.subEn) dom.subEn.value = '';
+    if (dom.subHint) dom.subHint.textContent = '';
     if (dom.cloudPicker) dom.cloudPicker.hidden = true;
     if (dom.transcodeBox) dom.transcodeBox.hidden = true;
     if (dom.transcodeFill) dom.transcodeFill.style.width = '0%';
@@ -792,6 +812,9 @@ window.CineFluxStudio = (function () {
     dom.posterUrl.value = state.posterData ? '' : (item.poster || '');
     dom.backdropUrl.value = state.backdropData ? '' : (item.backdrop || '');
     dom.videoUrl.value = (item.videoUrl && !item.videoUrl.startsWith('blob:')) ? item.videoUrl : '';
+    if (dom.subPt) dom.subPt.value = (item.subtitleUrls && item.subtitleUrls['pt-BR']) || '';
+    if (dom.subEn) dom.subEn.value = (item.subtitleUrls && item.subtitleUrls['en-US']) || '';
+    if (dom.subHint) dom.subHint.textContent = '';
     dom.audioDub.checked = (item.audio || []).includes('Dublado');
     dom.audioLeg.checked = (item.audio || []).includes('Legendado');
     dom.flagHero.checked = !!item.featured;
@@ -920,6 +943,10 @@ window.CineFluxStudio = (function () {
       isNew: dom.flagNew.checked,
       topRank: null,
       videoUrl: state.localVideoBlobUrl ? defaultDemo : effectiveVideo,
+      subtitleUrls: {
+        'pt-BR': (dom.subPt ? dom.subPt.value.trim() : ''),
+        'en-US': (dom.subEn ? dom.subEn.value.trim() : '')
+      },
       subtitles: window.CINEFLUX_DATA.defaultSubtitles
     };
 
@@ -934,7 +961,8 @@ window.CineFluxStudio = (function () {
             duration: ep.duration,
             synopsis: ep.synopsis,
             thumb: backdrop,
-            videoUrl: ep.videoUrl || (state.localVideoBlobUrl ? defaultDemo : effectiveVideo)
+            videoUrl: ep.videoUrl || (state.localVideoBlobUrl ? defaultDemo : effectiveVideo),
+            subtitleUrls: ep.subtitlePt ? { 'pt-BR': ep.subtitlePt } : {}
           }))
         }
       ];
@@ -1065,11 +1093,21 @@ window.CineFluxStudio = (function () {
     if (target.videoUrl && (String(target.videoUrl).startsWith('/media/vid-') || String(target.videoUrl).startsWith('/api/cloud-video?key='))) {
       deleteMediaUrls.add(target.videoUrl);
     }
+    if (target.subtitleUrls) {
+      Object.values(target.subtitleUrls).forEach((su) => {
+        if (su && String(su).startsWith('/api/cloud-subtitle?key=')) deleteMediaUrls.add(su);
+      });
+    }
     if (Array.isArray(target.seasons)) {
       target.seasons.forEach((s) => {
         (s.episodes || []).forEach((ep) => {
           if (ep && ep.videoUrl && (String(ep.videoUrl).startsWith('/media/vid-') || String(ep.videoUrl).startsWith('/api/cloud-video?key='))) {
             deleteMediaUrls.add(ep.videoUrl);
+          }
+          if (ep && ep.subtitleUrls) {
+            Object.values(ep.subtitleUrls).forEach((su) => {
+              if (su && String(su).startsWith('/api/cloud-subtitle?key=')) deleteMediaUrls.add(su);
+            });
           }
         });
       });
@@ -1624,6 +1662,59 @@ window.CineFluxStudio = (function () {
       }
 
       uploadViaServerFallback();
+    });
+
+    // Subtitle Upload (.SRT / .VTT -> auto UTF-8/PT-BR WebVTT saved permanently in Cloud!)
+    async function uploadSubtitleToCloud(file, targetInput, label) {
+      if (!file) return;
+      const isHttp = (window.location.protocol === 'http:' || window.location.protocol === 'https:') && window.location.hostname !== 'cineflux.local';
+      if (!isHttp) {
+        window.CineFluxToast?.('Abra pelo link online para enviar arquivos de legenda.');
+        return;
+      }
+      if (dom.subHint) dom.subHint.textContent = `⏳ Enviando e convertendo legenda ${label} (${file.name})...`;
+      try {
+        const resp = await fetch('/api/upload-subtitle', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/octet-stream' },
+          body: file
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data || !data.ok) {
+          if (dom.subHint) dom.subHint.textContent = `⚠ ${(data && data.error) || 'Arquivo de legenda inválido.'}`;
+          return;
+        }
+        if (targetInput) targetInput.value = data.subtitleUrl;
+        if (dom.audioLeg) dom.audioLeg.checked = true;
+        if (dom.subHint) dom.subHint.innerHTML = `✅ Legenda <strong>${label}</strong> salva na nuvem (${data.cueCount} falas sincronizadas)!`;
+        window.CineFluxToast?.(`💬 Legenda ${label} carregada (${data.cueCount} falas)!`);
+      } catch {
+        if (dom.subHint) dom.subHint.textContent = '⚠ Falha ao enviar legenda. Tente novamente.';
+      }
+    }
+
+    dom.subPtFile?.addEventListener('change', () => {
+      const f = dom.subPtFile.files && dom.subPtFile.files[0];
+      if (f) uploadSubtitleToCloud(f, dom.subPt, 'PT-BR');
+      dom.subPtFile.value = '';
+    });
+    dom.subEnFile?.addEventListener('change', () => {
+      const f = dom.subEnFile.files && dom.subEnFile.files[0];
+      if (f) uploadSubtitleToCloud(f, dom.subEn, 'Inglês');
+      dom.subEnFile.value = '';
+    });
+
+    dom.episodesBuilderList.addEventListener('change', (e) => {
+      const subInp = e.target.closest('[data-ep-sub-file]');
+      if (!subInp) return;
+      const f = subInp.files && subInp.files[0];
+      const idx = parseInt(subInp.dataset.epSubFile, 10);
+      const row = dom.episodesBuilderList.querySelector(`.ep-builder-row[data-ep-idx="${idx}"]`);
+      const textInp = row && row.querySelector('[data-ep-field="subtitlePt"]');
+      if (f && textInp) {
+        uploadSubtitleToCloud(f, textInp, `Episódio ${idx + 1} PT-BR`).then(() => syncEpisodesFromInputs());
+      }
+      subInp.value = '';
     });
 
     // Episodes builder actions

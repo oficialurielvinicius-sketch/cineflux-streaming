@@ -21,6 +21,9 @@ window.CineFluxPlayer = (function () {
     fallbackImg: null,
     audioLang: 'pt-BR',
     subLang: 'pt-BR',
+    subSize: 'md', // 'sm' | 'md' | 'lg'
+    subOffset: 0,
+    loadedCues: { 'pt-BR': [], 'en-US': [] },
     quality: '4K',
     speed: 1,
     idleTimer: null,
@@ -226,14 +229,127 @@ window.CineFluxPlayer = (function () {
     dom.iconPause.hidden = !playing;
   }
 
+  function parseTimeSec(ts) {
+    const clean = String(ts || '').trim().replace(',', '.');
+    const parts = clean.split(':');
+    if (parts.length === 3) {
+      return Number(parts[0]) * 3600 + Number(parts[1]) * 60 + parseFloat(parts[2]);
+    }
+    if (parts.length === 2) {
+      return Number(parts[0]) * 60 + parseFloat(parts[1]);
+    }
+    return 0;
+  }
+
+  function sanitizeSubHtml(raw) {
+    const escaped = String(raw || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+    // Allow only safe italic / bold subtitle formatting
+    return escaped
+      .replace(/&lt;(\/?)(i|b|u)&gt;/gi, '<$1$2>')
+      .replace(/\{\\an\d+\}/g, '')
+      .replace(/\n/g, '<br>');
+  }
+
+  function parseSubtitleText(rawText) {
+    const text = String(rawText || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    const blocks = text.split(/\n{2,}/);
+    const cues = [];
+    for (const block of blocks) {
+      const lines = block.split('\n').map((l) => l.trim()).filter(Boolean);
+      if (!lines.length) continue;
+      let tsIdx = lines.findIndex((l) => l.includes('-->'));
+      if (tsIdx < 0) continue;
+      const m = lines[tsIdx].match(/(\d{1,2}:\d{2}(?::\d{2})?[.,]\d{3})\s*-->\s*(\d{1,2}:\d{2}(?::\d{2})?[.,]\d{3})/);
+      if (!m) continue;
+      const start = parseTimeSec(m[1]);
+      const end = parseTimeSec(m[2]);
+      const body = lines.slice(tsIdx + 1).join('\n').trim();
+      if (body && Number.isFinite(start) && Number.isFinite(end) && end > start) {
+        cues.push({ start, end, html: sanitizeSubHtml(body) });
+      }
+    }
+    return cues;
+  }
+
+  async function fetchAndDecodeSubtitle(url) {
+    const resp = await fetch(url, { cache: 'no-store' });
+    if (!resp.ok) return [];
+    const buf = await resp.arrayBuffer();
+    let txt = new TextDecoder('utf-8').decode(buf);
+    if (txt.includes('\uFFFD')) {
+      try { txt = new TextDecoder('windows-1252').decode(buf); } catch {}
+    }
+    return parseSubtitleText(txt);
+  }
+
+  function loadSubPrefs() {
+    try {
+      const p = JSON.parse(localStorage.getItem('cineflux_sub_prefs_v1') || '{}');
+      if (p.subSize && ['sm', 'md', 'lg'].includes(p.subSize)) state.subSize = p.subSize;
+      if (typeof p.subOffset === 'number' && Number.isFinite(p.subOffset)) state.subOffset = p.subOffset;
+    } catch {}
+  }
+
+  function saveSubPrefs() {
+    try {
+      localStorage.setItem('cineflux_sub_prefs_v1', JSON.stringify({
+        subSize: state.subSize,
+        subOffset: state.subOffset
+      }));
+    } catch {}
+  }
+
+  function applySubtitleBoxStyle() {
+    if (!dom.subtitleBox) return;
+    dom.subtitleBox.classList.remove('sub-sm', 'sub-md', 'sub-lg');
+    dom.subtitleBox.classList.add(`sub-${state.subSize || 'md'}`);
+    const offEl = document.getElementById('player-sub-offset-val');
+    if (offEl) offEl.textContent = `${state.subOffset >= 0 ? '+' : ''}${state.subOffset.toFixed(1)}s`;
+    dom.menuAudio?.querySelectorAll('[data-sub-size]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.subSize === state.subSize);
+    });
+  }
+
+  async function loadSubtitlesForMedia(item, episode) {
+    state.loadedCues = { 'pt-BR': [], 'en-US': [] };
+    const urls = {
+      'pt-BR': (episode && episode.subtitleUrls && episode.subtitleUrls['pt-BR']) || (item && item.subtitleUrls && item.subtitleUrls['pt-BR']) || '',
+      'en-US': (episode && episode.subtitleUrls && episode.subtitleUrls['en-US']) || (item && item.subtitleUrls && item.subtitleUrls['en-US']) || ''
+    };
+    await Promise.all(['pt-BR', 'en-US'].map(async (lang) => {
+      if (!urls[lang]) return;
+      try {
+        state.loadedCues[lang] = await fetchAndDecodeSubtitle(urls[lang]);
+      } catch {
+        state.loadedCues[lang] = [];
+      }
+    }));
+    // Refresh availability labels inside Audio & Subtitles popover
+    const ptBtn = dom.menuAudio?.querySelector('[data-sub="pt-BR"]');
+    const enBtn = dom.menuAudio?.querySelector('[data-sub="en-US"]');
+    if (ptBtn) ptBtn.textContent = state.loadedCues['pt-BR'].length ? 'Português (BR) ✓' : 'Português (BR)';
+    if (enBtn) enBtn.textContent = state.loadedCues['en-US'].length ? 'Inglês ✓' : 'Inglês';
+    updateSubtitle(getCurrentTime());
+  }
+
   function updateSubtitle(currentTime) {
     if (state.subLang === 'off' || !state.item) {
-      dom.subtitleBox.textContent = '';
+      dom.subtitleBox.innerHTML = '';
+      return;
+    }
+    const t = currentTime + (state.subOffset || 0);
+    const loaded = state.loadedCues && state.loadedCues[state.subLang];
+    if (loaded && loaded.length) {
+      const matches = loaded.filter((c) => t >= c.start && t <= c.end);
+      dom.subtitleBox.innerHTML = matches.length ? matches.map((m) => m.html).join('<br>') : '';
       return;
     }
     const cues = (state.item.subtitles && state.item.subtitles[state.subLang]) ||
       (window.CINEFLUX_DATA.defaultSubtitles[state.subLang]) || [];
-    const match = cues.find((c) => currentTime >= c.start && currentTime <= c.end);
+    const match = cues.find((c) => t >= c.start && t <= c.end);
     dom.subtitleBox.textContent = match ? match.text : '';
   }
 
@@ -611,12 +727,15 @@ window.CineFluxPlayer = (function () {
       : `${item.year} · ${item.durationLabel} · ${item.genres.join(' · ')}`;
 
     applyPreferencesUI();
+    loadSubPrefs();
+    applySubtitleBoxStyle();
     renderEpisodesDrawer();
     closePopovers();
     dom.epDrawer.hidden = true;
     dom.nextCard.hidden = true;
     dom.btnSkipIntro.hidden = true;
-    dom.subtitleBox.textContent = '';
+    dom.subtitleBox.innerHTML = '';
+    loadSubtitlesForMedia(item, episode);
 
     dom.overlay.hidden = false;
     document.body.classList.add('no-scroll');
@@ -986,6 +1105,8 @@ window.CineFluxPlayer = (function () {
     dom.menuAudio.addEventListener('click', (e) => {
       const audioBtn = e.target.closest('[data-audio]');
       const subBtn = e.target.closest('[data-sub]');
+      const sizeBtn = e.target.closest('[data-sub-size]');
+      const offBtn = e.target.closest('[data-sub-offset]');
       if (audioBtn) {
         state.audioLang = audioBtn.dataset.audio;
         applyPreferencesUI();
@@ -1000,6 +1121,47 @@ window.CineFluxPlayer = (function () {
         updateSubtitle(getCurrentTime());
         if (window.CineFluxToast) window.CineFluxToast(`Legendas: ${subBtn.textContent}`);
       }
+      if (sizeBtn) {
+        state.subSize = sizeBtn.dataset.subSize;
+        saveSubPrefs();
+        applySubtitleBoxStyle();
+        window.CineFluxToast?.(`Tamanho da legenda: ${sizeBtn.textContent}`);
+      }
+      if (offBtn) {
+        const delta = parseFloat(offBtn.dataset.subOffset);
+        state.subOffset = delta === 0 ? 0 : Number((state.subOffset + delta).toFixed(1));
+        saveSubPrefs();
+        applySubtitleBoxStyle();
+        updateSubtitle(getCurrentTime());
+      }
+    });
+
+    // Load local .SRT / .VTT directly inside the player on the fly!
+    document.getElementById('player-local-sub-file')?.addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        const buf = await file.arrayBuffer();
+        let txt = new TextDecoder('utf-8').decode(buf);
+        if (txt.includes('\uFFFD')) {
+          try { txt = new TextDecoder('windows-1252').decode(buf); } catch {}
+        }
+        const cues = parseSubtitleText(txt);
+        if (!cues.length) {
+          window.CineFluxToast?.('⚠ Nenhuma legenda válida encontrada nesse arquivo.');
+          return;
+        }
+        state.loadedCues['pt-BR'] = cues;
+        state.subLang = 'pt-BR';
+        const ptBtn = dom.menuAudio?.querySelector('[data-sub="pt-BR"]');
+        if (ptBtn) ptBtn.textContent = 'Português (BR) ✓';
+        applyPreferencesUI();
+        updateSubtitle(getCurrentTime());
+        window.CineFluxToast?.(`💬 Legenda "${file.name}" ativada (${cues.length} falas)!`);
+      } catch {
+        window.CineFluxToast?.('⚠ Erro ao ler arquivo de legenda.');
+      }
+      e.target.value = '';
     });
 
     // Quality & Speed popover
@@ -1083,6 +1245,11 @@ window.CineFluxPlayer = (function () {
       } else if (e.key === 'm' || e.key === 'M') {
         dom.video.muted = !dom.video.muted;
         syncMuteUI();
+      } else if (e.key === 'c' || e.key === 'C') {
+        state.subLang = state.subLang === 'off' ? 'pt-BR' : 'off';
+        applyPreferencesUI();
+        updateSubtitle(getCurrentTime());
+        window.CineFluxToast?.(state.subLang === 'off' ? '💬 Legendas desativadas' : '💬 Legendas ativadas (PT-BR)');
       } else if (e.key === 'f' || e.key === 'F') {
         dom.btnFullscreen.click();
       } else if (e.key === 'Escape') {

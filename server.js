@@ -65,6 +65,127 @@ function generateTvShortCode() {
   return `${out.slice(0, 3)}-${out.slice(3)}`;
 }
 
+function decodeSubtitleBuffer(buf) {
+  if (!buf || !buf.length) return '';
+  // Strip UTF-8 BOM if present
+  let b = buf;
+  if (b.length >= 3 && b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) {
+    return b.subarray(3).toString('utf8');
+  }
+  const utf8 = b.toString('utf8');
+  // If invalid UTF-8 replacement chars appear, decode as Windows-1252 / Latin-1 (common in PT-BR .srt files!)
+  if (utf8.includes('\uFFFD')) {
+    return b.toString('latin1');
+  }
+  return utf8;
+}
+
+function convertSrtToVtt(rawText) {
+  let txt = String(rawText || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
+  if (!txt) return { vtt: 'WEBVTT\n\n', cueCount: 0 };
+  // Convert SRT timestamp commas (00:01:23,456) to WebVTT dots (00:01:23.456)
+  txt = txt.replace(/(\d{1,2}:\d{2}:\d{2}),(\d{3})\s*-->\s*(\d{1,2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2 --> $3.$4');
+  // Strip ASS alignment tags like {\an8}
+  txt = txt.replace(/\{\\an\d+\}/g, '');
+  if (!/^WEBVTT\b/i.test(txt)) {
+    txt = `WEBVTT\n\n${txt}\n`;
+  }
+  const cueCount = (txt.match(/\d{1,2}:\d{2}(?::\d{2})?\.\d{3}\s*-->\s*\d{1,2}:\d{2}(?::\d{2})?\.\d{3}/g) || []).length;
+  return { vtt: txt, cueCount };
+}
+
+async function uploadTextToCloudS3(textContent, objectKey, contentType = 'text/vtt; charset=utf-8') {
+  const https = require('https');
+  const buf = Buffer.from(textContent, 'utf8');
+  const hash = crypto.createHash('sha256').update(buf).digest('hex');
+  const signed = buildS3SigV4Headers('PUT', objectKey, {
+    'content-type': contentType
+  }, hash);
+  await new Promise((resolve, reject) => {
+    const req = https.request({
+      hostname: signed.ep.hostname,
+      port: signed.ep.port || 443,
+      path: signed.canonicalUri,
+      method: 'PUT',
+      headers: {
+        ...signed.headers,
+        'Content-Length': buf.length
+      }
+    }, (res) => {
+      let body = '';
+      res.on('data', (c) => { body += c.toString('utf8'); });
+      res.on('end', () => {
+        if (res.statusCode >= 200 && res.statusCode < 300) resolve();
+        else reject(new Error(`Subtitle S3 PUT failed (${res.statusCode}): ${body.slice(0, 120)}`));
+      });
+    });
+    req.on('error', reject);
+    req.end(buf);
+  });
+}
+
+function streamCloudSubtitle(req, res, objectKey) {
+  if (!/^sub-[a-f0-9]+\.vtt$/.test(objectKey)) {
+    res.writeHead(400);
+    res.end('Invalid subtitle key');
+    return;
+  }
+  const localPath = path.join(MEDIA_DIR, objectKey);
+  if (fs.existsSync(localPath)) {
+    res.writeHead(200, {
+      'Content-Type': 'text/vtt; charset=utf-8',
+      'Cache-Control': 'public, max-age=86400',
+      'Access-Control-Allow-Origin': '*'
+    });
+    fs.createReadStream(localPath).pipe(res);
+    return;
+  }
+  if (!isCloudS3Enabled()) {
+    res.writeHead(404);
+    res.end('Subtitle not found');
+    return;
+  }
+  const https = require('https');
+  const emptySha = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+  const signed = buildS3SigV4Headers('GET', objectKey, {}, emptySha);
+  const upReq = https.request({
+    hostname: signed.ep.hostname,
+    port: signed.ep.port || 443,
+    path: signed.canonicalUri,
+    method: 'GET',
+    headers: signed.headers
+  }, (upRes) => {
+    res.writeHead(upRes.statusCode || 200, {
+      'Content-Type': 'text/vtt; charset=utf-8',
+      'Cache-Control': 'public, max-age=86400',
+      'Access-Control-Allow-Origin': '*'
+    });
+    upRes.pipe(res);
+  });
+  upReq.on('error', () => {
+    if (!res.headersSent) { res.writeHead(502); res.end('Subtitle error'); }
+  });
+  upReq.end();
+}
+
+function readRawBufferBody(req, maxBytes = 4 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    req.on('data', (c) => {
+      total += c.length;
+      if (total > maxBytes) {
+        reject(new Error('Arquivo de legenda maior que 4 MB.'));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
 // Active MP4 conversion jobs: jobId -> status object
 const transcodeJobs = new Map();
 
@@ -721,6 +842,8 @@ const MIME_TYPES = {
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
   '.mp4': 'video/mp4',
+  '.vtt': 'text/vtt; charset=utf-8',
+  '.srt': 'text/plain; charset=utf-8',
   '.apk': 'application/vnd.android.package-archive',
   '.woff2': 'font/woff2'
 };
@@ -1918,6 +2041,40 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { ok: true, job });
   }
 
+  // 5d-sub. Upload Subtitle (.SRT or .VTT) -> Auto-converts PT-BR encoding & SRT to WebVTT -> Saves permanently in Backblaze B2!
+  if (pathname === '/api/upload-subtitle' && req.method === 'POST') {
+    try {
+      const buf = await readRawBufferBody(req, 4 * 1024 * 1024);
+      const rawText = decodeSubtitleBuffer(buf);
+      const { vtt, cueCount } = convertSrtToVtt(rawText);
+      if (cueCount === 0) {
+        return sendJson(res, 400, { ok: false, error: 'Nenhuma fala com tempo válida encontrada. Envie um arquivo .SRT ou .VTT válido.' });
+      }
+      const key = `sub-${crypto.randomBytes(8).toString('hex')}.vtt`;
+      if (isCloudS3Enabled()) {
+        await uploadTextToCloudS3(vtt, key, 'text/vtt; charset=utf-8');
+      } else {
+        if (!fs.existsSync(MEDIA_DIR)) fs.mkdirSync(MEDIA_DIR, { recursive: true });
+        fs.writeFileSync(path.join(MEDIA_DIR, key), vtt, 'utf8');
+      }
+      return sendJson(res, 200, {
+        ok: true,
+        key,
+        cueCount,
+        subtitleUrl: `/api/cloud-subtitle?key=${encodeURIComponent(key)}`
+      });
+    } catch (err) {
+      return sendJson(res, 500, { ok: false, error: err.message });
+    }
+  }
+
+  // 5d-sub2. Serve Permanent Cloud Subtitle (.vtt)
+  if (pathname === '/api/cloud-subtitle' && (req.method === 'GET' || req.method === 'HEAD')) {
+    const key = String(parsedUrl.searchParams.get('key') || '').trim();
+    streamCloudSubtitle(req, res, key);
+    return;
+  }
+
   // 5f. Delete Uploaded MP4 Media File when Movie is Deleted (frees local disk AND Backblaze B2 space!)
   if (pathname === '/api/delete-media' && req.method === 'POST') {
     try {
@@ -1928,11 +2085,17 @@ const server = http.createServer(async (req, res) => {
         const target = path.join(MEDIA_DIR, localMatch[1]);
         if (fs.existsSync(target)) fs.unlinkSync(target);
       }
-      const cloudMatch = mUrl.match(/^\/api\/cloud-video\?key=(.+)$/);
-      if (cloudMatch && isCloudS3Enabled()) {
+      const cloudMatch = mUrl.match(/^\/api\/cloud-(?:video|subtitle)\?key=(.+)$/);
+      if (cloudMatch) {
         const key = decodeURIComponent(cloudMatch[1]);
         if (key && !key.includes('..')) {
-          await deleteCloudS3Video(key);
+          const localSub = path.join(MEDIA_DIR, path.basename(key));
+          if (key.startsWith('sub-') && fs.existsSync(localSub)) {
+            try { fs.unlinkSync(localSub); } catch {}
+          }
+          if (isCloudS3Enabled()) {
+            await deleteCloudS3Video(key);
+          }
         }
       }
       return sendJson(res, 200, { ok: true });
