@@ -42,6 +42,29 @@ if (!fs.existsSync(MEDIA_DIR)) {
   try { fs.mkdirSync(MEDIA_DIR, { recursive: true }); } catch {}
 }
 
+// Active Smart TV QR Code Login Sessions: token -> { token, shortCode, status, payload, expiresAt }
+const tvLoginSessions = new Map();
+const tvLoginByCode = new Map();
+
+function pruneTvLoginSessions() {
+  const now = Date.now();
+  for (const [tok, sess] of tvLoginSessions.entries()) {
+    if (sess.expiresAt <= now) {
+      tvLoginSessions.delete(tok);
+      tvLoginByCode.delete(sess.shortCode);
+    }
+  }
+}
+
+function generateTvShortCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  for (let i = 0; i < 6; i++) {
+    out += chars[crypto.randomInt(0, chars.length)];
+  }
+  return `${out.slice(0, 3)}-${out.slice(3)}`;
+}
+
 // Active MP4 conversion jobs: jobId -> status object
 const transcodeJobs = new Map();
 
@@ -1319,6 +1342,71 @@ const server = http.createServer(async (req, res) => {
       connectedClients: sseClients.size,
       dbVersion: db.version
     });
+  }
+
+  // 1d. Smart TV QR Code Login API (Scan on Phone -> Instant Login on TV!)
+  if (pathname === '/api/tv-login/create' && req.method === 'POST') {
+    pruneTvLoginSessions();
+    const token = crypto.randomBytes(16).toString('hex');
+    const shortCode = generateTvShortCode();
+    const expiresAt = Date.now() + 5 * 60 * 1000; // 5 minutes
+    const origin = getPublicOrigin(req);
+    const approveUrl = `${origin}/app?tvlogin=${token}`;
+    const sess = { token, shortCode, status: 'pending', payload: null, expiresAt };
+    tvLoginSessions.set(token, sess);
+    tvLoginByCode.set(shortCode.replace('-', ''), token);
+    return sendJson(res, 200, {
+      ok: true,
+      token,
+      shortCode,
+      approveUrl,
+      expiresInSec: 300
+    });
+  }
+
+  if (pathname === '/api/tv-login/poll' && req.method === 'GET') {
+    pruneTvLoginSessions();
+    const token = String(parsedUrl.searchParams.get('token') || '').trim();
+    const sess = tvLoginSessions.get(token);
+    if (!sess) {
+      return sendJson(res, 200, { ok: true, status: 'expired' });
+    }
+    if (sess.status === 'approved' && sess.payload) {
+      const payload = sess.payload;
+      // Single-use token: delete immediately once delivered to the TV!
+      tvLoginSessions.delete(token);
+      tvLoginByCode.delete(sess.shortCode.replace('-', ''));
+      return sendJson(res, 200, { ok: true, status: 'approved', payload });
+    }
+    return sendJson(res, 200, { ok: true, status: 'pending' });
+  }
+
+  if (pathname === '/api/tv-login/approve' && req.method === 'POST') {
+    try {
+      pruneTvLoginSessions();
+      const body = await readJsonBody(req, 64 * 1024);
+      let token = String(body.token || '').trim();
+      if (!token && body.shortCode) {
+        const cleanCode = String(body.shortCode).toUpperCase().replace(/[^A-Z0-9]/g, '');
+        token = tvLoginByCode.get(cleanCode) || '';
+      }
+      const sess = tvLoginSessions.get(token);
+      if (!sess || sess.expiresAt <= Date.now()) {
+        return sendJson(res, 404, { ok: false, error: 'QR Code ou código expirado. Gere um novo na TV.' });
+      }
+      if (!body.account || !body.account.id) {
+        return sendJson(res, 400, { ok: false, error: 'Conta inválida para pareamento.' });
+      }
+      sess.status = 'approved';
+      sess.payload = {
+        account: body.account,
+        cpfTrial: body.cpfTrial || null,
+        subscription: body.subscription || null
+      };
+      return sendJson(res, 200, { ok: true });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
   }
 
   // 1c. Per-CPF 7-Day Free Trial Anti-Abuse API (1 free 7-day trial per valid Brazilian CPF!)

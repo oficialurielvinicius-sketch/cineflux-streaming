@@ -689,8 +689,16 @@ window.CineFluxBilling = (function () {
 
     const status = getStatus();
 
-    // 1. Visitor not signed in -> MUST register / sign in before pressing Play!
+    // 1. Visitor not signed in -> on Smart TV open instant QR Code Login; on PC/Phone open Register modal!
     if (status.mode === 'guest') {
+      if (document.body.classList.contains('is-smart-tv') && window.CineFluxTvLogin) {
+        window.CineFluxTvLogin.openTvQrModal({
+          reason: 'play',
+          onSuccess: () => ensureCanWatch(onAllowedPlay)
+        });
+        window.CineFluxToast?.('📱 Escaneie o QR Code com seu celular para entrar na TV e dar Play!');
+        return false;
+      }
       window.CineFluxAuth?.openModal('register', 'email', {
         reason: 'play',
         onSuccess: () => ensureCanWatch(onAllowedPlay)

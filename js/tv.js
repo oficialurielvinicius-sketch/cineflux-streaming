@@ -50,6 +50,7 @@ window.CineFluxTV = (function () {
 
     // Topmost open modals (in z-index priority order)
     const modalIds = [
+      'tv-qr-login-modal',
       'confirm-delete-modal',
       'billing-modal',
       'auth-modal',
@@ -458,10 +459,19 @@ window.CineFluxTV = (function () {
       }, 120);
     });
 
+    document.getElementById('tv-btn-qr')?.addEventListener('click', () => {
+      window.CineFluxTvLogin?.openTvQrModal({ reason: 'manual' });
+      setTimeout(() => ensureValidFocus(), 140);
+    });
+
     document.getElementById('tv-btn-account')?.addEventListener('click', () => {
       const user = window.CineFluxAuth?.getCurrentUser?.();
       if (!user) {
-        window.CineFluxAuth?.openModal('register', 'email');
+        if (window.CineFluxTvLogin) {
+          window.CineFluxTvLogin.openTvQrModal({ reason: 'manual' });
+        } else {
+          window.CineFluxAuth?.openModal('register', 'email');
+        }
       } else if (!user.cpfHash) {
         window.CineFluxAuth?.openCpfLinkModal();
       } else {

@@ -803,13 +803,33 @@ window.CineFluxFeatures = (function () {
     // #8 Smart TV QR Pairing & Devices
     dom.btnCloseTv?.addEventListener('click', closeTvDevicesModal);
     dom.tvModal?.addEventListener('click', (e) => { if (e.target === dom.tvModal) closeTvDevicesModal(); });
-    dom.btnPairTv?.addEventListener('click', () => {
+    dom.btnPairTv?.addEventListener('click', async () => {
+      const typed = (dom.tvInputCode.value || '').trim().toUpperCase();
+      if (typed && window.CineFluxTvLogin && typeof window.CineFluxTvLogin.approveTvToken === 'function') {
+        const res = await window.CineFluxTvLogin.approveTvToken(typed, true);
+        if (res && res.ok) {
+          dom.tvInputCode.value = '';
+          state.devices.push({
+            id: `dev_${Date.now()}`,
+            name: `Smart TV (${typed})`,
+            type: 'tv',
+            location: 'Conectada via QR / Código',
+            current: false,
+            connectedAt: 'Conectada agora'
+          });
+          saveAll();
+          renderDevicesList();
+          window.CineFluxToast?.(`📺 Smart TV (${typed}) logada com sua conta!`);
+          return;
+        }
+        window.CineFluxToast?.((res && res.error) || 'Código inválido ou expirado — verifique o código na tela da TV.');
+        return;
+      }
       const limit = getScreenLimit();
       if (state.devices.length >= limit) {
         window.CineFluxToast?.(`Limite de ${limit} telas do seu plano atingido. Desconecte um aparelho ou faça upgrade.`);
         return;
       }
-      const typed = (dom.tvInputCode.value || '').trim().toUpperCase();
       const label = typed ? `Smart TV (${typed})` : `Smart TV 4K · Sala #${state.devices.length}`;
       state.devices.push({
         id: `dev_${Date.now()}`,
