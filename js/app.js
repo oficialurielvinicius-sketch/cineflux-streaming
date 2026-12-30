@@ -47,11 +47,11 @@
     },
     // Per-profile data
     myLists: {
-      guest: ['horizonte-zero', 'kurogane', 'eclipse-saturno']
+      guest: []
     },
     likes: {},
     history: {
-      guest: { ...window.CINEFLUX_DATA.initialHistory }
+      guest: {}
     },
     notifRead: false
   };
@@ -462,7 +462,7 @@
     };
 
     profiles.push(newProf);
-    appState.myLists[newProf.id] = isKids ? ['mapa-estrelas', 'guardioes-floresta'] : [];
+    appState.myLists[newProf.id] = [];
     appState.history[newProf.id] = {};
     saveState();
     closeCreateProfileModal();
@@ -527,7 +527,36 @@
 
   function renderHero() {
     const items = getHeroItems();
-    if (!items.length) return;
+    if (!items.length) {
+      clearInterval(appState.heroTimer);
+      document.documentElement.style.setProperty('--ambient-color', 'rgba(124, 58, 237, 0.24)');
+      dom.heroSlides.innerHTML = `<div class="hero-slide active" style="background: radial-gradient(ellipse 80% 60% at 70% 25%, rgba(124,58,237,0.34), transparent 65%), radial-gradient(ellipse 65% 55% at 20% 80%, rgba(229,9,20,0.28), transparent 65%), #07080d;"></div>`;
+      dom.heroIndicators.innerHTML = '';
+      if (dom.heroPrev) dom.heroPrev.hidden = true;
+      if (dom.heroNext) dom.heroNext.hidden = true;
+      dom.heroContent.innerHTML = `
+        <div class="hero-kicker">
+          <span class="hero-origin-pill"><span class="hero-origin-dot"></span>PLATAFORMA CINEFLUX · CATÁLOGO PRÓPRIO</span>
+        </div>
+        <h1 class="hero-title">Seu Cinema Pronto para Começar</h1>
+        <div class="hero-meta-row">
+          <span class="imdb-badge-gold">IMDb ★ Automático</span>
+          <span class="tech-badge tech-4k">☁ GOOGLE DRIVE</span>
+          <span class="tech-badge tech-violet">MP4 LEVE H.264</span>
+          <span class="tech-badge tech-dub">🕶️ 100% ANÔNIMO</span>
+        </div>
+        <p class="hero-synopsis">Todos os títulos de demonstração foram removidos. Adicione agora seus filmes, séries e animes com link do Google Drive, MP4 leve ou YouTube — a nota do IMDb e a sinopse em português são preenchidas automaticamente.</p>
+        <div class="hero-actions">
+          <button class="btn btn-primary" id="btn-hero-add-first" type="button">+ Publicar Primeiro Filme / Série</button>
+          <button class="btn btn-glass" id="btn-hero-open-admin" type="button">👑 Abrir Painel Admin</button>
+        </div>
+      `;
+      document.getElementById('btn-hero-add-first')?.addEventListener('click', () => window.CineFluxStudio?.openModal('create'));
+      document.getElementById('btn-hero-open-admin')?.addEventListener('click', () => window.CineFluxAdmin?.openEntryGate());
+      return;
+    }
+    if (dom.heroPrev) dom.heroPrev.hidden = items.length <= 1;
+    if (dom.heroNext) dom.heroNext.hidden = items.length <= 1;
     if (appState.heroIndex >= items.length) appState.heroIndex = 0;
 
     dom.heroSlides.innerHTML = items.map((item, idx) => `
@@ -901,6 +930,21 @@
         title: 'Cinema Nacional & Para Toda a Família',
         itemsHTML: brasilAndFamily.map(renderPosterCardHTML).join('')
       }));
+    }
+
+    if (!sections.length) {
+      dom.homeRows.innerHTML = `
+        <section class="content-row">
+          <div class="empty-state" style="padding:48px 24px;">
+            <div class="empty-icon">🍿</div>
+            <h3>Seu catálogo está limpo e pronto!</h3>
+            <p>Clique em <strong>+ Adicionar</strong> (ou abra o Painel Admin) para subir o primeiro filme, série ou anime. Cole o link do seu <strong>Google Drive</strong> ou envie um arquivo para converter em MP4 leve.</p>
+            <button class="btn btn-primary btn-sm" id="btn-home-empty-add" type="button">+ Adicionar Primeiro Título</button>
+          </div>
+        </section>
+      `;
+      document.getElementById('btn-home-empty-add')?.addEventListener('click', () => window.CineFluxStudio?.openModal('create'));
+      return;
     }
 
     dom.homeRows.innerHTML = sections.join('');
@@ -1382,21 +1426,22 @@
      NOTIFICATIONS & SETTINGS / OPTIONAL LIVE TMDB
      ======================================================================== */
   function renderNotifications() {
-    dom.notifDot.hidden = appState.notifRead;
-    dom.notificationsList.innerHTML = window.CINEFLUX_DATA.notifications.map((n) => {
-      const item = findItem(n.itemId);
-      const thumb = item ? item.poster : 'assets/posters/horizonte-zero.jpg';
-      return `
-        <button class="notif-item" data-detail-id="${n.itemId}" type="button">
-          <img class="notif-thumb" src="${thumb}" alt="${n.title}">
-          <div class="notif-body">
-            <span class="notif-tag">${n.tag}</span>
-            <span class="notif-title">${n.title}</span>
-            <span class="notif-desc">${n.desc}</span>
-          </div>
-        </button>
-      `;
-    }).join('');
+    const latest = getVisibleCatalog().slice(0, 4);
+    dom.notifDot.hidden = appState.notifRead || latest.length === 0;
+    if (!latest.length) {
+      dom.notificationsList.innerHTML = `<p class="settings-hint" style="padding:14px;">Nenhuma novidade ainda. Os novos filmes e séries que você publicar aparecerão aqui!</p>`;
+      return;
+    }
+    dom.notificationsList.innerHTML = latest.map((item) => `
+      <button class="notif-item" data-detail-id="${item.id}" type="button">
+        <img class="notif-thumb" src="${item.poster}" alt="${item.title}">
+        <div class="notif-body">
+          <span class="notif-tag">${item.type === 'anime' ? 'NOVO ANIME' : item.type === 'series' ? 'NOVA SÉRIE' : 'NOVO FILME'}</span>
+          <span class="notif-title">${item.title}</span>
+          <span class="notif-desc">${item.year} · ${item.imdbRating ? `IMDb ★ ${item.imdbRating}` : `★ ${item.score}`} · ${item.quality}</span>
+        </div>
+      </button>
+    `).join('');
   }
 
   function syncSettingsUI() {
@@ -1951,10 +1996,10 @@
             const profiles = ensurePrimaryProfile(user);
             appState.activeProfileId = profiles[0].id;
             if (!appState.myLists[profiles[0].id]) {
-              appState.myLists[profiles[0].id] = ['horizonte-zero', 'kurogane', 'sombra-do-rio'];
+              appState.myLists[profiles[0].id] = [];
             }
             if (!appState.history[profiles[0].id]) {
-              appState.history[profiles[0].id] = { ...window.CINEFLUX_DATA.initialHistory };
+              appState.history[profiles[0].id] = {};
             }
             saveState();
             renderProfiles();
@@ -2004,6 +2049,7 @@
         onCatalogChange() {
           rebuildCatalog();
           appState.heroIndex = 0;
+          renderNotifications();
           renderCurrentView(false);
         }
       });
@@ -2047,6 +2093,7 @@
         },
         onAdminCatalogMutated() {
           rebuildCatalog();
+          renderNotifications();
           renderCurrentView(false);
         },
         onAdminForceReloadCustom() {

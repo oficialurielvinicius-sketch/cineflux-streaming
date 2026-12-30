@@ -475,6 +475,20 @@ window.CineFluxPlayer = (function () {
     return match ? match[1] : null;
   }
 
+  function extractGoogleDriveId(url) {
+    if (!url || !/drive\.google\.com|docs\.google\.com/i.test(url)) return null;
+    const patterns = [
+      /\/file\/d\/([A-Za-z0-9_-]{15,})/,
+      /[?&]id=([A-Za-z0-9_-]{15,})/,
+      /\/d\/([A-Za-z0-9_-]{15,})/
+    ];
+    for (const rx of patterns) {
+      const m = url.match(rx);
+      if (m && m[1]) return m[1];
+    }
+    return null;
+  }
+
   function open(item, options = {}) {
     if (!dom.overlay) cacheDom();
     state.item = item;
@@ -518,8 +532,9 @@ window.CineFluxPlayer = (function () {
 
     const streamUrl = (episode && episode.videoUrl) || item.videoUrl;
     const ytId = extractYoutubeId(streamUrl);
+    const gdriveId = extractGoogleDriveId(streamUrl);
 
-    if (ytId && dom.ytFrameWrap) {
+    if ((ytId || gdriveId) && dom.ytFrameWrap) {
       state.isYoutubeMode = true;
       dom.video.pause();
       dom.video.hidden = true;
@@ -527,7 +542,13 @@ window.CineFluxPlayer = (function () {
       dom.loader.hidden = true;
       dom.hudBottom.hidden = true;
       dom.ytFrameWrap.hidden = false;
-      dom.ytFrameWrap.innerHTML = `<iframe src="https://www.youtube.com/embed/${ytId}?autoplay=1&rel=0&modestbranding=1" title="${item.title}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
+
+      if (gdriveId) {
+        if (dom.audioBadge) dom.audioBadge.textContent = '☁ GOOGLE DRIVE';
+        dom.ytFrameWrap.innerHTML = `<iframe src="https://drive.google.com/file/d/${encodeURIComponent(gdriveId)}/preview" title="${item.title}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
+      } else {
+        dom.ytFrameWrap.innerHTML = `<iframe src="https://www.youtube.com/embed/${ytId}?autoplay=1&rel=0&modestbranding=1" title="${item.title}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
+      }
       dom.stage.classList.remove('controls-hidden');
       return;
     }

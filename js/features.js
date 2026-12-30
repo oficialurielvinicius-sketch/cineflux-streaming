@@ -14,73 +14,7 @@ window.CineFluxFeatures = (function () {
   const REPORTS_KEY = 'cineflux_reports_v1';
   const DEVICES_KEY = 'cineflux_devices_v1';
 
-  const SEED_COMMENTS = {
-    'horizonte-zero': [
-      {
-        id: 'c_seed_1',
-        authorId: 'seed_lucas',
-        authorName: 'Lucas M.',
-        authorInitial: 'L',
-        stars: 5,
-        text: 'Fotografia cyberpunk absurda em 4K! O episódio 4 da primeira temporada me deixou sem fôlego.',
-        date: 'Há 2 dias',
-        likes: 24,
-        replies: [
-          { id: 'r_seed_1', authorName: 'Camila R.', text: 'Concordo demais! A trilha sonora lembra muito Blade Runner.', date: 'Há 1 dia' }
-        ]
-      },
-      {
-        id: 'c_seed_2',
-        authorId: 'seed_rafa',
-        authorName: 'Rafael S.',
-        authorInitial: 'R',
-        stars: 5,
-        text: 'Dublagem PT-BR impecável, já terminei a 2ª temporada esperando a terceira!',
-        date: 'Há 5 horas',
-        likes: 11,
-        replies: []
-      }
-    ],
-    'imperio-cinzas': [
-      {
-        id: 'c_seed_3',
-        authorId: 'seed_ana',
-        authorName: 'Ana Paula',
-        authorInitial: 'A',
-        stars: 5,
-        text: 'Nível HBO de produção! A Rainha Valéria rouba todas as cenas.',
-        date: 'Ontem',
-        likes: 19,
-        replies: []
-      }
-    ],
-    'kurogane': [
-      {
-        id: 'c_seed_4',
-        authorId: 'seed_ken',
-        authorName: 'Matheus K.',
-        authorInitial: 'M',
-        stars: 5,
-        text: 'Animação das lutas com a katana do Vazio está nível filme de cinema! Simuldub perfeito.',
-        date: 'Há 3 horas',
-        likes: 31,
-        replies: []
-      }
-    ],
-    'sombra-do-rio': [
-      {
-        id: 'c_seed_5',
-        authorId: 'seed_bruno',
-        authorName: 'Bruno V.',
-        authorInitial: 'B',
-        stars: 5,
-        text: 'Cinema nacional de altíssimo nível! A cena na chuva no porto é insana.',
-        date: 'Há 1 dia',
-        likes: 15,
-        replies: []
-      }
-    ]
-  };
+  const SEED_COMMENTS = {};
 
   const state = {
     comments: {},
@@ -238,6 +172,17 @@ window.CineFluxFeatures = (function () {
   function renderShorts(catalog) {
     if (!dom.shortsFeed) return;
     const list = (catalog || []).slice(0, 12);
+    if (!list.length) {
+      dom.shortsFeed.innerHTML = `
+        <div class="empty-state" style="padding:72px 24px; margin:auto;">
+          <div class="empty-icon">🎬</div>
+          <h3>Nenhum corte ou filme publicado ainda</h3>
+          <p>Assim que você adicionar seus primeiros filmes, séries ou animes, os cortes verticais aparecerão automaticamente aqui.</p>
+          <button class="btn btn-primary btn-sm" type="button" onclick="window.CineFluxStudio && window.CineFluxStudio.openModal('create')">+ Publicar Primeiro Título</button>
+        </div>
+      `;
+      return;
+    }
     dom.shortsFeed.innerHTML = list.map((item, idx) => {
       const commentCount = (state.comments[item.id] || []).length;
       const saved = state.callbacks.isInMyList ? state.callbacks.isInMyList(item.id) : false;

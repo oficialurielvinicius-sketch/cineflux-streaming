@@ -657,7 +657,7 @@ window.CineFluxStudio = (function () {
           <input type="text" class="text-input" data-ep-field="title" value="${ep.title.replace(/"/g, '&quot;')}" placeholder="Nome do episódio">
           <input type="text" class="text-input" data-ep-field="duration" value="${ep.duration.replace(/"/g, '&quot;')}" placeholder="Duração (ex: 48 min)">
         </div>
-        <input type="url" class="text-input" data-ep-field="videoUrl" value="${(ep.videoUrl || '').replace(/"/g, '&quot;')}" placeholder="Link do vídeo MP4 ou YouTube (opcional)">
+        <input type="text" class="text-input" data-ep-field="videoUrl" value="${(ep.videoUrl || '').replace(/"/g, '&quot;')}" placeholder="Link do Google Drive, MP4 ou YouTube (opcional)">
         <input type="text" class="text-input" data-ep-field="synopsis" value="${(ep.synopsis || '').replace(/"/g, '&quot;')}" placeholder="Sinopse curta do episódio">
       </div>
     `).join('');
@@ -953,8 +953,9 @@ window.CineFluxStudio = (function () {
     dom.manageList.innerHTML = state.customTitles.map((item) => {
       const typeLabel = item.type === 'anime' ? 'Anime' : item.type === 'series' ? 'Série' : 'Filme';
       const hasYt = (item.videoUrl || '').includes('youtu');
+      const hasDrive = /drive\.google\.com|docs\.google\.com/i.test(item.videoUrl || '');
       const hasBlob = !!sessionBlobUrls[item.id];
-      const srcBadge = hasBlob ? 'Arquivo Local' : hasYt ? 'YouTube' : 'Stream MP4';
+      const srcBadge = hasDrive ? '☁ Google Drive' : hasBlob ? 'Arquivo Local' : hasYt ? 'YouTube' : 'Stream MP4';
       const isOwner = canManage(item);
       const isLocalKeyHolder = hasLocalOwnership(item);
       return `
@@ -1086,9 +1087,9 @@ window.CineFluxStudio = (function () {
       const vs = net.videoServer || {};
       const ffBadge = vs.ffmpegAvailable ? '🟢 Conversor MP4 H.264 Ativo' : '🟡 Upload Direto';
       const where = vs.storageMode === 'render-cloud-temp'
-        ? 'Nuvem Render (/media · ideal p/ testes/clipes; para filmes grandes permanentes use link R2/externo)'
-        : `Servidor Local no PC (${vs.storedVideosCount || 0} vídeos · ${vs.storedVideosMB || 0} MB salvos no HD)`;
-      dom.videoServerInfo.innerHTML = `📡 <strong>${ffBadge}</strong> · Servidor de Vídeos: <span>${where}</span>`;
+        ? 'Nuvem Render (/media · temporário) · 💡 Dica: suba filmes grandes no seu Google Drive e cole o link acima!'
+        : `Servidor Local no PC (${vs.storedVideosCount || 0} vídeos · ${vs.storedVideosMB || 0} MB) · ☁ Google Drive suportado!`;
+      dom.videoServerInfo.innerHTML = `📡 <strong>${ffBadge}</strong> · <span>${where}</span>`;
     } catch {}
   }
 
@@ -1271,6 +1272,21 @@ window.CineFluxStudio = (function () {
       }
     });
 
+    // Live Google Drive link detector on Video URL input
+    dom.videoUrl?.addEventListener('input', () => {
+      const val = dom.videoUrl.value.trim();
+      if (/drive\.google\.com|docs\.google\.com/i.test(val)) {
+        const m = val.match(/\/file\/d\/([A-Za-z0-9_-]{15,})|[?&]id=([A-Za-z0-9_-]{15,})|\/d\/([A-Za-z0-9_-]{15,})/);
+        if (m) {
+          dom.videoFileHint.textContent = '☁ Google Drive detectado! O filme tocará direto do seu Google Drive (deixe o link em "Qualquer pessoa com o link").';
+        } else {
+          dom.videoFileHint.textContent = '⚠ Link do Google Drive incompleto — clique em Compartilhar → Copiar link do arquivo de vídeo.';
+        }
+      } else if (dom.videoFileHint.textContent.includes('Google Drive')) {
+        dom.videoFileHint.textContent = '';
+      }
+    });
+
     // Video File Upload + Automatic Server-Side Lightweight MP4 Conversion (H.264 + AAC + Zero Metadata)
     const fmtMB = (bytes) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
     dom.videoFile.addEventListener('change', () => {
@@ -1349,9 +1365,9 @@ window.CineFluxStudio = (function () {
               const savedText = job.savedPercent > 0
                 ? ` (-${job.savedPercent}% mais leve!)`
                 : ' (otimizado p/ streaming)';
-              dom.videoFileHint.textContent = job.converted
-                ? `✅ MP4 leve pronto no servidor: ${fmtMB(job.originalSize)} → ${fmtMB(job.finalSize)}${savedText} · Link preenchido!`
-                : `✅ Vídeo salvo no servidor (${fmtMB(job.finalSize)}) · Link preenchido!`;
+              dom.videoFileHint.innerHTML = job.converted
+                ? `✅ MP4 leve pronto: <strong>${fmtMB(job.originalSize)} → ${fmtMB(job.finalSize)}${savedText}</strong> · <a href="${job.mediaUrl}" download="filme-leve.mp4" style="color:#fde047; font-weight:700; text-decoration:underline;">⬇ Baixar MP4 para subir no Google Drive</a>`
+                : `✅ Vídeo salvo (${fmtMB(job.finalSize)}) · Link preenchido!`;
               if (dom.transcodeLabel) dom.transcodeLabel.textContent = '✅ Conversão para MP4 concluída!';
               refreshVideoServerInfo();
               window.CineFluxToast?.('🎬 Vídeo convertido para MP4 leve e salvo no servidor!');
