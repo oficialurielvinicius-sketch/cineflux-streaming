@@ -378,10 +378,18 @@
           </div>
         </div>
 
-        <!-- PANEL 1: REGISTER (E-mail or Phone) -->
+        <div id="auth-gate-banner" class="auth-gate-banner" role="note" hidden>
+          <span class="auth-gate-ico">🔒</span>
+          <div>
+            <strong>Cadastre-se grátis para dar Play!</strong>
+            <p>Você pode explorar todo o catálogo à vontade, mas para assistir precisa criar sua conta com <strong>CPF</strong> e ganhar <strong>7 dias grátis</strong> (1 teste grátis por CPF).</p>
+          </div>
+        </div>
+
+        <!-- PANEL 1: REGISTER (E-mail or Phone + Mandatory CPF for 7-Day Free Trial) -->
         <div id="auth-panel-register" class="auth-panel">
-          <h2 id="auth-modal-heading" class="auth-heading">Crie sua conta grátis</h2>
-          <p class="auth-sub">Cadastre-se em segundos usando seu <strong>E-mail</strong> ou <strong>Número de Telefone</strong>.</p>
+          <h2 id="auth-modal-heading" class="auth-heading">Crie sua conta e ganhe 7 dias grátis</h2>
+          <p class="auth-sub">Cadastre-se com <strong>E-mail ou Telefone</strong> + <strong>CPF</strong>. <strong>7 dias gratuitos por CPF</strong>; após isso, assinatura mensal.</p>
 
           <div class="method-switcher" role="group" aria-label="Método de cadastro">
             <button class="method-btn active" data-reg-method="email" type="button">
@@ -398,6 +406,12 @@
             <div class="form-field">
               <label for="reg-name">Nome completo</label>
               <input id="reg-name" type="text" class="text-input" placeholder="Ex: Uriel Silva" autocomplete="name" required>
+            </div>
+
+            <div class="form-field">
+              <label for="reg-cpf">CPF * <span class="label-cpf-hint">· 🎁 7 dias grátis por CPF (uso único)</span></label>
+              <input id="reg-cpf" type="text" inputmode="numeric" class="text-input" placeholder="000.000.000-00" maxlength="14" autocomplete="off" required>
+              <span class="cpf-privacy-note">🔒 Seu CPF é validado com criptografia SHA-256 apenas para liberar seus 7 dias grátis (1 teste por CPF).</span>
             </div>
 
             <div id="reg-email-group" class="form-field">
@@ -431,7 +445,7 @@
             </div>
 
             <div class="form-field">
-              <label>Escolha a experiência (Gratuito na demonstração)</label>
+              <label>Qualidade de reprodução (🎁 7 dias grátis por CPF · depois assinatura mensal)</label>
               <div class="plan-picker">
                 <button class="plan-card" data-plan-choice="standard-hd" type="button">
                   <div class="plan-card-top">
@@ -547,8 +561,25 @@
           </form>
 
           <p class="auth-switch-hint">
-            Novo por aqui? <button id="btn-switch-to-register" class="text-btn" type="button">Criar conta com E-mail ou Telefone</button>
+            Novo por aqui? <button id="btn-switch-to-register" class="text-btn" type="button">Criar conta e ganhar 7 dias grátis por CPF</button>
           </p>
+        </div>
+
+        <!-- PANEL 4: LINK CPF FOR LEGACY ACCOUNTS -->
+        <div id="auth-panel-cpf" class="auth-panel" hidden>
+          <span class="eyebrow-tag">VALIDAÇÃO DE TESTE GRÁTIS</span>
+          <h2 class="auth-heading">Informe seu CPF para assistir</h2>
+          <p class="auth-sub">Para liberar o Play e seus <strong>7 dias gratuitos por CPF</strong>, confirme seu CPF abaixo (limite de 1 teste grátis por CPF).</p>
+
+          <form id="form-link-cpf" class="auth-form" novalidate>
+            <div class="form-field">
+              <label for="link-cpf-input">Seu CPF (apenas números)</label>
+              <input id="link-cpf-input" type="text" inputmode="numeric" class="text-input" placeholder="000.000.000-00" maxlength="14" autocomplete="off" required>
+              <span class="cpf-privacy-note">🔒 Protegido com criptografia SHA-256 · nunca exibido para outros usuários.</span>
+            </div>
+            <div id="link-cpf-error" class="form-error" role="alert" hidden></div>
+            <button id="btn-submit-link-cpf" class="btn btn-primary auth-submit-btn" type="submit">Confirmar CPF e Liberar Play</button>
+          </form>
         </div>
       </div>
     </div>
@@ -855,19 +886,20 @@
         <div id="billing-step-checkout">
           <div class="billing-head-row">
             <div>
-              <h2 id="billing-heading" class="billing-heading">Escolha seu Plano CINEFLUX</h2>
-              <p id="billing-subheading" class="billing-sub">Os 7 primeiros dias são 100% grátis. Assine agora ou quando o teste acabar.</p>
+              <h2 id="billing-heading" class="billing-heading">Assinatura Mensal CINEFLUX</h2>
+              <p id="billing-subheading" class="billing-sub">7 dias grátis por CPF no cadastro · após o período gratuito, continue com a assinatura mensal.</p>
             </div>
-            <div class="auth-tabs" role="group" aria-label="Ciclo de cobrança">
+            <div id="billing-cycle-switcher" class="auth-tabs" role="group" aria-label="Ciclo de cobrança" hidden>
               <button class="auth-tab active" data-billing-cycle="monthly" type="button">Mensal</button>
               <button class="auth-tab" data-billing-cycle="annual" type="button">Anual -20%</button>
             </div>
           </div>
 
           <div id="billing-plans-grid" class="billing-plans-grid"></div>
+          <div id="billing-price-pending-box" class="billing-price-pending-box" hidden></div>
 
           <!-- Payment Method Switcher -->
-          <div class="billing-pay-section">
+          <div id="billing-pay-section" class="billing-pay-section">
             <div class="billing-section-label">FORMA DE PAGAMENTO</div>
             <div class="billing-method-tabs" role="tablist">
               <button class="method-btn active" data-pay-method="pix" type="button">⚡ PIX Instantâneo</button>

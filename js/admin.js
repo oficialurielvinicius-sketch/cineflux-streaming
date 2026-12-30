@@ -261,27 +261,39 @@ window.CineFluxAdmin = (function () {
     const target = rawCatalog.find((x) => x.id === id);
     const label = titleHint || (target ? target.title : id);
 
-    // If it's a custom user-posted title, permanently delete from custom titles storage (+ free uploaded MP4 file!)
+    // If it's a custom user-posted title, permanently delete from custom titles storage (+ free uploaded MP4 & Backblaze B2!)
     let wasCustom = Boolean(target && target.isCustom);
-    let mediaToDelete = target && target.videoUrl && String(target.videoUrl).startsWith('/media/vid-') ? target.videoUrl : '';
+    const mediaUrlsToDelete = new Set();
+    const collectMedia = (obj) => {
+      if (!obj) return;
+      if (obj.videoUrl && (String(obj.videoUrl).startsWith('/media/vid-') || String(obj.videoUrl).startsWith('/api/cloud-video?key='))) {
+        mediaUrlsToDelete.add(obj.videoUrl);
+      }
+      if (Array.isArray(obj.seasons)) {
+        obj.seasons.forEach((s) => (s.episodes || []).forEach((ep) => {
+          if (ep && ep.videoUrl && (String(ep.videoUrl).startsWith('/media/vid-') || String(ep.videoUrl).startsWith('/api/cloud-video?key='))) {
+            mediaUrlsToDelete.add(ep.videoUrl);
+          }
+        }));
+      }
+    };
+    collectMedia(target);
     try {
       const custom = JSON.parse(localStorage.getItem('cineflux_custom_titles_v1') || '[]');
       const foundCustom = custom.find((x) => x.id === id);
       if (foundCustom) {
         wasCustom = true;
-        if (!mediaToDelete && foundCustom.videoUrl && String(foundCustom.videoUrl).startsWith('/media/vid-')) {
-          mediaToDelete = foundCustom.videoUrl;
-        }
+        collectMedia(foundCustom);
         localStorage.setItem('cineflux_custom_titles_v1', JSON.stringify(custom.filter((x) => x.id !== id)));
       }
     } catch {}
-    if (mediaToDelete) {
+    mediaUrlsToDelete.forEach((mediaUrl) => {
       fetch('/api/delete-media', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mediaUrl: mediaToDelete })
+        body: JSON.stringify({ mediaUrl })
       }).catch(() => {});
-    }
+    });
 
     // If base/TMDB title (or an Admin-edited override of a base title), also add to deletedIds so it stays deleted
     const isBaseCatalogItem = Boolean(
@@ -642,14 +654,23 @@ window.CineFluxAdmin = (function () {
       </div>
 
       <div class="admin-table-list">
-        ${snap.accounts.length ? snap.accounts.map((acc) => `
+        ${snap.accounts.length ? snap.accounts.map((acc) => {
+          const st = window.CineFluxBilling?.getStatusForUser?.(acc);
+          const trialPill = st && st.mode === 'subscribed'
+            ? '<span class="status-pill status-live">👑 Assinante Mensal</span>'
+            : st && st.mode === 'trial'
+              ? `<span class="tech-badge tech-dub">🎁 ${st.daysLeft}d grátis</span>`
+              : st && st.mode === 'expired'
+                ? '<span class="tech-badge tech-4k">🔒 Trial Expirado</span>'
+                : '<span class="tech-badge">🪪 Sem CPF</span>';
+          return `
           <div class="manage-item-row">
             <div class="account-avatar-lg" style="width:46px; height:46px; font-size:1.2rem; border-radius:12px;">${escapeHtml((acc.name || 'U').charAt(0).toUpperCase())}</div>
             <div class="manage-info">
               <div class="manage-title-line">
                 <strong>${escapeHtml(acc.name)}</strong>
-                <span class="status-pill status-live">✓ Verificada</span>
-                <span class="tech-badge tech-4k">${acc.plan === 'premium-4k' ? 'Premium 4K' : 'Padrão HD'}</span>
+                ${trialPill}
+                <span class="tech-badge">${acc.cpfMasked ? `🪪 ${escapeHtml(acc.cpfMasked)}` : 'CPF pendente'}</span>
               </div>
               <p class="manage-meta">
                 ${acc.email ? `📧 ${escapeHtml(acc.email)}` : 'Sem e-mail'} ·
@@ -662,7 +683,8 @@ window.CineFluxAdmin = (function () {
               <button class="btn btn-ghost-sm manage-del-btn" data-adm-del-account="${acc.id}" type="button">Remover</button>
             </div>
           </div>
-        `).join('') : `
+          `;
+        }).join('') : `
           <div class="empty-state" style="padding:40px 20px;">
             <div class="empty-icon">👥</div>
             <h3>Nenhuma conta de cliente cadastrada ainda</h3>
@@ -676,12 +698,40 @@ window.CineFluxAdmin = (function () {
   function renderFinanceTab(snap) {
     const pixKey = snap.billing.merchantPixKey || 'pagamentos@cineflux.com.br';
     const pixName = snap.billing.merchantName || 'CINEFLUX STREAMING';
+    const pricing = window.CineFluxBilling?.getPricingConfig?.() || {
+      monthlyPrice: snap.billing.monthlyPrice || 19.9,
+      pricePending: snap.billing.pricePending !== false,
+      supportWhatsapp: snap.billing.supportWhatsapp || ''
+    };
+    const cpfCount = Object.keys(snap.billing.cpfTrials || {}).length;
 
     dom.content.innerHTML = `
       <div class="admin-section-head">
         <div>
-          <span class="eyebrow-tag">FINANCEIRO & RECEBIMENTOS</span>
-          <h2>PIX do Recebedor, Trial 7 Dias & Faturas</h2>
+          <span class="eyebrow-tag">FINANCEIRO &amp; RECEBIMENTOS</span>
+          <h2>Assinatura Mensal, 7 Dias Grátis por CPF (${cpfCount} CPFs) &amp; PIX</h2>
+        </div>
+      </div>
+
+      <div class="settings-card" style="margin-bottom:16px;">
+        <h3>💰 Valor da Assinatura Mensal (Após os 7 Dias Grátis por CPF)</h3>
+        <p class="settings-hint">Visitantes veem o catálogo livremente, mas só dão Play após cadastro com CPF (7 dias grátis por CPF). Defina o valor mensal quando decidir:</p>
+        <label class="checkbox-row" style="margin:8px 0 12px;">
+          <input id="adm-price-pending" type="checkbox" ${pricing.pricePending ? 'checked' : ''}>
+          <span>Ainda estou definindo o valor mensal (exibir "Valor mensal em definição" após os 7 dias)</span>
+        </label>
+        <div class="studio-grid-2">
+          <div class="form-field">
+            <label for="adm-monthly-price">Valor Mensal Oficial (R$)</label>
+            <input id="adm-monthly-price" type="number" step="0.10" min="1" class="text-input" value="${Number(pricing.monthlyPrice || 19.9).toFixed(2)}" placeholder="Ex: 19.90">
+          </div>
+          <div class="form-field">
+            <label for="adm-support-whats">WhatsApp para Assinatura (opcional)</label>
+            <input id="adm-support-whats" type="tel" class="text-input" value="${escapeHtml(pricing.supportWhatsapp || '')}" placeholder="Ex: (11) 99999-9999">
+          </div>
+        </div>
+        <div class="tmdb-actions-row">
+          <button id="btn-adm-save-price" class="btn btn-primary btn-sm" type="button">💾 Salvar Valor Mensal</button>
         </div>
       </div>
 
@@ -724,11 +774,28 @@ window.CineFluxAdmin = (function () {
       </div>
     `;
 
+    document.getElementById('btn-adm-save-price')?.addEventListener('click', () => {
+      const pending = Boolean(document.getElementById('adm-price-pending')?.checked);
+      const val = parseFloat(String(document.getElementById('adm-monthly-price')?.value || '19.90').replace(',', '.'));
+      const whats = (document.getElementById('adm-support-whats')?.value || '').trim();
+      if (!pending && (!Number.isFinite(val) || val < 1)) {
+        return window.CineFluxToast?.('Digite um valor mensal válido (ex: 19.90).');
+      }
+      window.CineFluxBilling?.setMonthlyPricing({
+        monthlyPrice: Number.isFinite(val) && val >= 1 ? val : 19.9,
+        pricePending: pending,
+        supportWhatsapp: whats
+      });
+      recordAudit(pending ? 'Definiu assinatura mensal como "Valor em definição"' : `Definiu valor mensal para R$ ${val.toFixed(2)}`);
+      window.CineFluxToast?.(pending ? '✅ Checkout ajustado para "Valor mensal em definição"!' : `✅ Valor mensal atualizado para R$ ${val.toFixed(2)}/mês!`);
+      renderFinanceTab(readPlatformSnapshot());
+    });
+
     document.getElementById('btn-adm-save-pix')?.addEventListener('click', () => {
       const k = document.getElementById('adm-pix-key').value.trim();
       const n = document.getElementById('adm-pix-name').value.trim();
       if (!k) return window.CineFluxToast?.('Digite uma chave PIX válida.');
-      const b = snap.billing || {};
+      const b = JSON.parse(localStorage.getItem('cineflux_billing_v1') || '{}');
       b.merchantPixKey = k;
       if (n) b.merchantName = n.toUpperCase();
       localStorage.setItem('cineflux_billing_v1', JSON.stringify(b));

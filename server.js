@@ -727,10 +727,44 @@ function sanitizeSyncValue(key, rawValue) {
   }
 }
 
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+
+function normalizeCpfDigits(val) {
+  return String(val || '').replace(/\D/g, '').slice(0, 11);
+}
+
+// Official Receita Federal Mod-11 Brazilian CPF Validator
+function isValidBrazilianCpf(raw) {
+  const cpf = normalizeCpfDigits(raw);
+  if (cpf.length !== 11 || /^(\d)\1{10}$/.test(cpf)) return false;
+  let sum = 0;
+  for (let i = 0; i < 9; i++) sum += parseInt(cpf[i], 10) * (10 - i);
+  let d1 = (sum * 10) % 11;
+  if (d1 === 10) d1 = 0;
+  if (d1 !== parseInt(cpf[9], 10)) return false;
+  sum = 0;
+  for (let i = 0; i < 10; i++) sum += parseInt(cpf[i], 10) * (11 - i);
+  let d2 = (sum * 10) % 11;
+  if (d2 === 10) d2 = 0;
+  return d2 === parseInt(cpf[10], 10);
+}
+
+function hashCpf(raw) {
+  const digits = normalizeCpfDigits(raw);
+  return crypto.createHash('sha256').update(`cineflux:cpf:v1:${digits}`).digest('hex');
+}
+
+function maskCpf(raw) {
+  const d = normalizeCpfDigits(raw);
+  if (d.length !== 11) return '***.***.***-**';
+  return `***.${d.slice(3, 6)}.${d.slice(6, 9)}-**`;
+}
+
 let db = {
   version: 1,
   updatedAt: Date.now(),
-  data: {}
+  data: {},
+  cpfTrials: {}
 };
 
 function loadDb() {
@@ -740,6 +774,7 @@ function loadDb() {
       const parsed = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
       if (parsed && typeof parsed === 'object' && parsed.data) {
         db = parsed;
+        if (!db.cpfTrials || typeof db.cpfTrials !== 'object') db.cpfTrials = {};
         let scrubbed = false;
         for (const privKey of PRIVATE_NEVER_SYNC_KEYS) {
           if (db.data[privKey] !== undefined) { delete db.data[privKey]; scrubbed = true; }
@@ -1165,6 +1200,178 @@ const server = http.createServer(async (req, res) => {
       connectedClients: sseClients.size,
       dbVersion: db.version
     });
+  }
+
+  // 1c. Per-CPF 7-Day Free Trial Anti-Abuse API (1 free 7-day trial per valid Brazilian CPF!)
+  if (pathname === '/api/cpf-trial/check' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req, 16 * 1024);
+      const digits = normalizeCpfDigits(body.cpf);
+      if (!isValidBrazilianCpf(digits)) {
+        return sendJson(res, 400, { ok: false, valid: false, error: 'CPF inválido. Confira os 11 dígitos.' });
+      }
+      const cpfHash = hashCpf(digits);
+      const cpfMasked = maskCpf(digits);
+      const existing = db.cpfTrials && db.cpfTrials[cpfHash];
+      const now = Date.now();
+      if (existing) {
+        const msLeft = (existing.trialExpiresAt || 0) - now;
+        return sendJson(res, 200, {
+          ok: true,
+          valid: true,
+          alreadyUsed: true,
+          cpfHash,
+          cpfMasked: existing.cpfMasked || cpfMasked,
+          accountId: existing.accountId || '',
+          trialStartedAt: existing.trialStartedAt,
+          trialExpiresAt: existing.trialExpiresAt,
+          expired: msLeft <= 0,
+          daysLeft: msLeft > 0 ? Math.ceil(msLeft / (24 * 60 * 60 * 1000)) : 0,
+          serverNow: now
+        });
+      }
+      return sendJson(res, 200, {
+        ok: true,
+        valid: true,
+        alreadyUsed: false,
+        cpfHash,
+        cpfMasked,
+        serverNow: now
+      });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/cpf-trial/claim' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req, 16 * 1024);
+      const digits = normalizeCpfDigits(body.cpf);
+      if (!isValidBrazilianCpf(digits)) {
+        return sendJson(res, 400, { ok: false, error: 'CPF inválido. Confira os 11 dígitos.' });
+      }
+      const cpfHash = hashCpf(digits);
+      const cpfMasked = maskCpf(digits);
+      if (!db.cpfTrials) db.cpfTrials = {};
+      const now = Date.now();
+      const existing = db.cpfTrials[cpfHash];
+      if (existing) {
+        // NEVER reset or grant a second 7-day trial for the same CPF!
+        const msLeft = (existing.trialExpiresAt || 0) - now;
+        return sendJson(res, 200, {
+          ok: true,
+          alreadyClaimed: true,
+          cpfHash,
+          cpfMasked: existing.cpfMasked || cpfMasked,
+          trialStartedAt: existing.trialStartedAt,
+          trialExpiresAt: existing.trialExpiresAt,
+          expired: msLeft <= 0,
+          daysLeft: msLeft > 0 ? Math.ceil(msLeft / (24 * 60 * 60 * 1000)) : 0,
+          serverNow: now
+        });
+      }
+      const record = {
+        cpfHash,
+        cpfMasked,
+        accountId: String(body.accountId || '').slice(0, 64),
+        trialStartedAt: now,
+        trialExpiresAt: now + SEVEN_DAYS_MS,
+        createdAt: now
+      };
+      db.cpfTrials[cpfHash] = record;
+      saveDb();
+      return sendJson(res, 200, {
+        ok: true,
+        alreadyClaimed: false,
+        cpfHash,
+        cpfMasked,
+        trialStartedAt: record.trialStartedAt,
+        trialExpiresAt: record.trialExpiresAt,
+        expired: false,
+        daysLeft: 7,
+        serverNow: now
+      });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/cpf-trial/status' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req, 16 * 1024);
+      let cpfHash = String(body.cpfHash || '').trim();
+      if (!cpfHash && body.cpf) {
+        const digits = normalizeCpfDigits(body.cpf);
+        if (isValidBrazilianCpf(digits)) cpfHash = hashCpf(digits);
+      }
+      if (!cpfHash || !/^[a-f0-9]{64}$/.test(cpfHash)) {
+        return sendJson(res, 400, { ok: false, error: 'CPF hash inválido.' });
+      }
+      const now = Date.now();
+      const rec = db.cpfTrials && db.cpfTrials[cpfHash];
+      if (!rec) {
+        return sendJson(res, 200, { ok: true, found: false, cpfHash, serverNow: now });
+      }
+      const msLeft = (rec.trialExpiresAt || 0) - now;
+      return sendJson(res, 200, {
+        ok: true,
+        found: true,
+        cpfHash,
+        cpfMasked: rec.cpfMasked || '***.***.***-**',
+        trialStartedAt: rec.trialStartedAt,
+        trialExpiresAt: rec.trialExpiresAt,
+        expired: msLeft <= 0,
+        daysLeft: msLeft > 0 ? Math.ceil(msLeft / (24 * 60 * 60 * 1000)) : 0,
+        serverNow: now
+      });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/cpf-trial/admin-action' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req, 16 * 1024);
+      const cpfHash = String(body.cpfHash || '').trim();
+      const action = String(body.action || '').trim();
+      if (!cpfHash || !/^[a-f0-9]{64}$/.test(cpfHash)) {
+        return sendJson(res, 400, { ok: false, error: 'CPF hash inválido.' });
+      }
+      if (!db.cpfTrials) db.cpfTrials = {};
+      const now = Date.now();
+      const rec = db.cpfTrials[cpfHash] || {
+        cpfHash,
+        cpfMasked: String(body.cpfMasked || '***.***.***-**'),
+        accountId: '',
+        trialStartedAt: now,
+        trialExpiresAt: now + SEVEN_DAYS_MS,
+        createdAt: now
+      };
+      if (action === 'expire') {
+        rec.trialStartedAt = now - SEVEN_DAYS_MS - 60000;
+        rec.trialExpiresAt = now - 60000;
+      } else if (action === 'reset') {
+        rec.trialStartedAt = now;
+        rec.trialExpiresAt = now + SEVEN_DAYS_MS;
+      } else if (action === 'bonus7') {
+        const base = Math.max(now, rec.trialExpiresAt || now);
+        rec.trialExpiresAt = base + SEVEN_DAYS_MS;
+      }
+      db.cpfTrials[cpfHash] = rec;
+      saveDb();
+      const msLeft = rec.trialExpiresAt - now;
+      return sendJson(res, 200, {
+        ok: true,
+        cpfHash,
+        trialStartedAt: rec.trialStartedAt,
+        trialExpiresAt: rec.trialExpiresAt,
+        expired: msLeft <= 0,
+        daysLeft: msLeft > 0 ? Math.ceil(msLeft / (24 * 60 * 60 * 1000)) : 0,
+        serverNow: now
+      });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
   }
 
   // 1b. Direct Android APK Download Route (supports GET & HEAD for Android Download Manager)

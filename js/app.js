@@ -1989,7 +1989,7 @@
 
     if (window.CineFluxAuth) {
       window.CineFluxAuth.init({
-        onAuthChange(user, reason) {
+        onAuthChange(user, reason, meta = {}) {
           if (user) {
             const profiles = ensurePrimaryProfile(user);
             appState.activeProfileId = profiles[0].id;
@@ -2001,14 +2001,18 @@
             }
             saveState();
             renderProfiles();
-            // After signing up or logging in, show "Quem está assistindo?" with ONLY 1 profile + "+ Adicionar Perfil"
-            dom.profileGate.hidden = false;
-            document.body.classList.add('no-scroll');
+            window.CineFluxBilling?.syncUI();
+            // When triggered from a Play button, skip profile gate so the movie starts right away!
+            if (!meta || !meta.fromPlayGate) {
+              dom.profileGate.hidden = false;
+              document.body.classList.add('no-scroll');
+            }
             renderCurrentView(true);
           } else if (reason === 'logout') {
             appState.activeProfileId = 'guest';
             saveState();
             renderProfiles();
+            window.CineFluxBilling?.syncUI();
             dom.profileGate.hidden = true;
             document.body.classList.remove('no-scroll');
             renderCurrentView(true);

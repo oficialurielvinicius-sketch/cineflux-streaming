@@ -41,16 +41,18 @@ window.CineFluxBilling = (function () {
   };
 
   const state = {
-    trialStartedAt: null,
-    bonusDays: 0,
-    subscription: null, // { active, planId, cycle, method, paidAmount, activatedAt, renewsAt, invoiceCode }
+    monthlyPrice: 19.9,
+    pricePending: true, // Admin is still defining the monthly price — editable anytime in CINEADMIN!
+    supportWhatsapp: '',
+    cpfTrials: {}, // cpfHash -> { cpfMasked, trialStartedAt, trialExpiresAt }
+    subscriptionsByCpf: {}, // cpfHash -> { active, planName, method, paidAmount, activatedAt, renewsAt, invoiceCode }
     invoices: [],
     merchantPixKey: 'pagamentos@cineflux.com.br',
     merchantName: 'CINEFLUX STREAMING',
     merchantCity: 'SAO PAULO',
-    selectedPlan: 'premium',
-    selectedCycle: 'monthly', // 'monthly' | 'annual'
-    selectedMethod: 'pix', // 'pix' | 'card' | 'boleto'
+    selectedPlan: 'monthly',
+    selectedCycle: 'monthly',
+    selectedMethod: 'pix',
     pendingPlayAction: null,
     pixCountdown: 900,
     pixTimerId: null,
@@ -71,6 +73,8 @@ window.CineFluxBilling = (function () {
 
     dom.cycleBtns = document.querySelectorAll('[data-billing-cycle]');
     dom.plansGrid = document.getElementById('billing-plans-grid');
+    dom.pricePendingBox = document.getElementById('billing-price-pending-box');
+    dom.paySection = document.getElementById('billing-pay-section');
     dom.methodBtns = document.querySelectorAll('[data-pay-method]');
 
     dom.panelPix = document.getElementById('pay-panel-pix');
@@ -133,28 +137,38 @@ window.CineFluxBilling = (function () {
   function loadState() {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
-      if (saved) {
-        state.trialStartedAt = saved.trialStartedAt || Date.now();
-        state.bonusDays = Number(saved.bonusDays) || 0;
-        state.subscription = saved.subscription || null;
+      if (saved && typeof saved === 'object') {
+        if (typeof saved.monthlyPrice === 'number' && saved.monthlyPrice > 0) {
+          state.monthlyPrice = saved.monthlyPrice;
+        }
+        if (typeof saved.pricePending === 'boolean') {
+          state.pricePending = saved.pricePending;
+        }
+        if (typeof saved.supportWhatsapp === 'string') {
+          state.supportWhatsapp = saved.supportWhatsapp;
+        }
+        state.cpfTrials = (saved.cpfTrials && typeof saved.cpfTrials === 'object') ? saved.cpfTrials : {};
+        state.subscriptionsByCpf = (saved.subscriptionsByCpf && typeof saved.subscriptionsByCpf === 'object') ? saved.subscriptionsByCpf : {};
         state.invoices = Array.isArray(saved.invoices) ? saved.invoices : [];
         if (saved.merchantPixKey) state.merchantPixKey = saved.merchantPixKey;
         if (saved.merchantName) state.merchantName = saved.merchantName;
       } else {
-        state.trialStartedAt = Date.now();
         saveState();
       }
     } catch (e) {
-      state.trialStartedAt = Date.now();
+      state.cpfTrials = {};
+      state.subscriptionsByCpf = {};
     }
   }
 
   function saveState() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        trialStartedAt: state.trialStartedAt,
-        bonusDays: state.bonusDays,
-        subscription: state.subscription,
+        monthlyPrice: state.monthlyPrice,
+        pricePending: state.pricePending,
+        supportWhatsapp: state.supportWhatsapp,
+        cpfTrials: state.cpfTrials,
+        subscriptionsByCpf: state.subscriptionsByCpf,
         invoices: state.invoices,
         merchantPixKey: state.merchantPixKey,
         merchantName: state.merchantName
@@ -164,20 +178,61 @@ window.CineFluxBilling = (function () {
     }
   }
 
-  function getStatus() {
+  function getCpfTrialRecord(cpfHash) {
+    if (!cpfHash) return null;
+    return state.cpfTrials[cpfHash] || null;
+  }
+
+  function registerCpfTrial(cpfHash, info = {}) {
+    if (!cpfHash) return;
     const now = Date.now();
-    if (state.subscription && state.subscription.active) {
+    const prev = state.cpfTrials[cpfHash];
+    // Preserve original trial timestamps unless explicitly updated by server/admin
+    state.cpfTrials[cpfHash] = {
+      cpfMasked: info.cpfMasked || (prev && prev.cpfMasked) || '***.***.***-**',
+      trialStartedAt: info.trialStartedAt != null ? info.trialStartedAt : (prev ? prev.trialStartedAt : now),
+      trialExpiresAt: info.trialExpiresAt != null ? info.trialExpiresAt : (prev ? prev.trialExpiresAt : now + SEVEN_DAYS_MS)
+    };
+    saveState();
+    syncNavbarAndSettingsUI();
+  }
+
+  function getStatusForUser(user) {
+    const now = Date.now();
+    if (!user) {
+      return {
+        mode: 'guest',
+        canWatch: false,
+        requiresAuth: true,
+        daysLeft: 7,
+        hoursLeft: 0
+      };
+    }
+
+    if (!user.cpfHash) {
+      return {
+        mode: 'needs-cpf',
+        canWatch: false,
+        requiresCpf: true,
+        daysLeft: 0,
+        hoursLeft: 0
+      };
+    }
+
+    const sub = state.subscriptionsByCpf[user.cpfHash];
+    if (sub && sub.active) {
       return {
         mode: 'subscribed',
         canWatch: true,
         daysLeft: 0,
         hoursLeft: 0,
-        subscription: state.subscription
+        cpfMasked: user.cpfMasked || sub.cpfMasked || '***.***.***-**',
+        subscription: sub
       };
     }
 
-    const totalTrialMs = SEVEN_DAYS_MS + (state.bonusDays || 0) * 24 * 60 * 60 * 1000;
-    const trialEndsAt = (state.trialStartedAt || now) + totalTrialMs;
+    const rec = state.cpfTrials[user.cpfHash];
+    const trialEndsAt = (rec && rec.trialExpiresAt) || user.trialExpiresAt || ((user.trialStartedAt || now) + SEVEN_DAYS_MS);
     const msLeft = trialEndsAt - now;
     if (msLeft > 0) {
       const daysLeft = Math.ceil(msLeft / (24 * 60 * 60 * 1000));
@@ -187,7 +242,8 @@ window.CineFluxBilling = (function () {
         canWatch: true,
         daysLeft,
         hoursLeft,
-        trialEndsAt
+        trialEndsAt,
+        cpfMasked: user.cpfMasked || (rec && rec.cpfMasked) || '***.***.***-**'
       };
     }
 
@@ -196,16 +252,18 @@ window.CineFluxBilling = (function () {
       canWatch: false,
       daysLeft: 0,
       hoursLeft: 0,
-      trialEndsAt
+      trialEndsAt,
+      cpfMasked: user.cpfMasked || (rec && rec.cpfMasked) || '***.***.***-**'
     };
   }
 
+  function getStatus() {
+    const user = window.CineFluxAuth ? window.CineFluxAuth.getCurrentUser() : null;
+    return getStatusForUser(user);
+  }
+
   function getSelectedPrice() {
-    const plan = PLANS[state.selectedPlan] || PLANS.premium;
-    if (state.selectedCycle === 'annual') {
-      return Number((plan.annualPrice * 12).toFixed(2));
-    }
-    return plan.monthlyPrice;
+    return Number(state.monthlyPrice) > 0 ? Number(state.monthlyPrice) : 19.9;
   }
 
   function formatBRL(value) {
@@ -355,49 +413,66 @@ window.CineFluxBilling = (function () {
      UI RENDERING (Plans, PIX, Card Preview, Boleto, Navbar Pill, Settings)
      ======================================================================== */
   function renderPlans() {
-    const isAnnual = state.selectedCycle === 'annual';
-    dom.cycleBtns.forEach((b) => b.classList.toggle('active', b.dataset.billingCycle === state.selectedCycle));
+    const price = getSelectedPrice();
+    dom.plansGrid.classList.add('single-monthly-grid');
+    dom.plansGrid.innerHTML = `
+      <div class="billing-plan-card active" style="cursor:default;">
+        <span class="plan-pop-tag">7 DIAS GRÁTIS POR CPF</span>
+        <div class="plan-card-top">
+          <strong>Assinatura Mensal CINEFLUX</strong>
+          <span class="tech-badge tech-4k">ACESSO TOTAL · 4K</span>
+        </div>
+        <div class="billing-plan-price">
+          ${state.pricePending
+            ? '<span class="price-big" style="font-size:1.55rem;">Valor mensal em definição</span>'
+            : `<span class="price-big">${formatBRL(price)}</span><span class="price-unit">/mês</span>`
+          }
+        </div>
+        <span class="price-note">${state.pricePending ? 'Após os 7 dias grátis por CPF, será cobrado o valor mensal oficial.' : 'Cobrado mensalmente após os 7 dias gratuitos por CPF · Cancele quando quiser.'}</span>
+        <ul class="billing-perks">
+          <li>✓ Catálogo completo de Filmes, Séries &amp; Animes em Full HD / 4K</li>
+          <li>✓ Dublado PT-BR &amp; Legendado · Sem limite de plays</li>
+          <li>✓ Sincronizado entre PC e App Android</li>
+          <li>✓ 7 dias gratuitos no primeiro cadastro por CPF</li>
+        </ul>
+      </div>
+    `;
 
-    dom.plansGrid.innerHTML = Object.values(PLANS).map((plan) => {
-      const active = state.selectedPlan === plan.id;
-      const monthlyDisplay = isAnnual ? plan.annualPrice : plan.monthlyPrice;
-      const annualTotal = Number((plan.annualPrice * 12).toFixed(2));
-      return `
-        <button type="button" class="billing-plan-card ${active ? 'active' : ''}" data-pick-plan="${plan.id}">
-          ${plan.recommended ? '<span class="plan-pop-tag">MAIS POPULAR</span>' : ''}
-          <div class="plan-card-top">
-            <strong>${plan.name}</strong>
-            <span class="tech-badge ${plan.id === 'premium' ? 'tech-4k' : 'tech-violet'}">${plan.badge}</span>
-          </div>
-          <div class="billing-plan-price">
-            <span class="price-big">${formatBRL(monthlyDisplay)}</span>
-            <span class="price-unit">/mês</span>
-          </div>
-          <span class="price-note">${isAnnual ? `Cobrado ${formatBRL(annualTotal)}/ano (20% OFF)` : 'Cancele quando quiser'}</span>
-          <ul class="billing-perks">
-            ${plan.perks.map((p) => `<li>✓ ${p}</li>`).join('')}
-          </ul>
-        </button>
-      `;
-    }).join('');
-
-    updatePaymentSummaries();
+    if (dom.pricePendingBox && dom.paySection) {
+      if (state.pricePending) {
+        const waDigits = (state.supportWhatsapp || '').replace(/\D/g, '');
+        const waBtn = waDigits.length >= 10
+          ? `<a class="btn btn-primary btn-sm" href="https://wa.me/${waDigits.startsWith('55') ? waDigits : '55' + waDigits}?text=${encodeURIComponent('Olá! Meus 7 dias grátis no CINEFLUX terminaram e quero ativar a assinatura mensal.')}" target="_blank" rel="noopener">💬 Falar no WhatsApp para Assinar</a>`
+          : '';
+        dom.pricePendingBox.innerHTML = `
+          <strong>⏳ Valor da Assinatura Mensal em Definição</strong>
+          <p>O valor mensal oficial está sendo definido pela administração do CINEFLUX. Assim que for publicado, o pagamento por PIX, Cartão e Boleto ficará liberado automaticamente aqui.</p>
+          ${waBtn}
+        `;
+        dom.pricePendingBox.hidden = false;
+        dom.paySection.hidden = true;
+      } else {
+        dom.pricePendingBox.hidden = true;
+        dom.paySection.hidden = false;
+        updatePaymentSummaries();
+      }
+    } else {
+      updatePaymentSummaries();
+    }
   }
 
   function updatePaymentSummaries() {
     const amount = getSelectedPrice();
-    const plan = PLANS[state.selectedPlan] || PLANS.premium;
-    const cycleLabel = state.selectedCycle === 'annual' ? 'Anual' : 'Mensal';
 
     // Update PIX
     const pixCode = buildPixPayload(amount);
     dom.pixCodeInput.value = pixCode;
-    dom.pixAmountLabel.textContent = `${formatBRL(amount)} · ${plan.name} (${cycleLabel})`;
+    dom.pixAmountLabel.textContent = `${formatBRL(amount)} · Assinatura Mensal CINEFLUX`;
     dom.pixRecipientLabel.textContent = `Recebedor: ${state.merchantName} · Chave: ${state.merchantPixKey}`;
     drawPixQrMatrix(dom.pixCanvas, pixCode);
 
     // Update Card button
-    dom.btnSubmitCard.textContent = `Pagar ${formatBRL(amount)} com Cartão`;
+    dom.btnSubmitCard.textContent = `Pagar ${formatBRL(amount)}/mês com Cartão`;
 
     // Update Boleto
     const due = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toLocaleDateString('pt-BR');
@@ -437,31 +512,40 @@ window.CineFluxBilling = (function () {
 
     if (dom.navBillingPill && dom.navBillingText) {
       dom.navBillingPill.classList.remove('pill-trial', 'pill-urgent', 'pill-vip', 'pill-expired');
-      if (status.mode === 'subscribed') {
-        const plan = PLANS[status.subscription.planId] || PLANS.premium;
+      if (status.mode === 'guest') {
+        dom.navBillingPill.classList.add('pill-trial');
+        dom.navBillingText.textContent = '🎁 7 dias grátis · Cadastrar';
+      } else if (status.mode === 'needs-cpf') {
+        dom.navBillingPill.classList.add('pill-urgent');
+        dom.navBillingText.textContent = '🪪 Confirmar CPF (7d grátis)';
+      } else if (status.mode === 'subscribed') {
         dom.navBillingPill.classList.add('pill-vip');
-        dom.navBillingText.textContent = `👑 ${plan.name}`;
+        dom.navBillingText.textContent = '👑 Assinante Mensal';
       } else if (status.mode === 'trial') {
         dom.navBillingPill.classList.add(status.daysLeft <= 2 ? 'pill-urgent' : 'pill-trial');
         const label = status.daysLeft === 1 ? 'Último dia grátis' : `${status.daysLeft} dias grátis`;
         dom.navBillingText.textContent = `🎁 ${label}`;
       } else {
         dom.navBillingPill.classList.add('pill-expired');
-        dom.navBillingText.textContent = '🔒 Assinar Agora';
+        dom.navBillingText.textContent = '🔒 Assinar Mensal';
       }
     }
 
     if (dom.settingsTrialStatus) {
-      if (status.mode === 'subscribed') {
-        const p = PLANS[status.subscription.planId] || PLANS.premium;
-        dom.settingsTrialStatus.textContent = `Assinatura Ativa: ${p.name} (Renova em ${status.subscription.renewsAt})`;
+      if (status.mode === 'guest') {
+        dom.settingsTrialStatus.textContent = 'Visitante — cadastre-se com CPF para ganhar 7 dias grátis';
+        dom.settingsTrialStatus.className = 'status-pill status-local';
+      } else if (status.mode === 'needs-cpf') {
+        dom.settingsTrialStatus.textContent = 'CPF pendente — confirme seu CPF para ativar os 7 dias grátis';
+        dom.settingsTrialStatus.className = 'status-pill status-expired';
+      } else if (status.mode === 'subscribed') {
+        dom.settingsTrialStatus.textContent = `Assinatura Mensal Ativa (Renova em ${status.subscription.renewsAt})`;
         dom.settingsTrialStatus.className = 'status-pill status-live';
       } else if (status.mode === 'trial') {
-        const bonusNote = state.bonusDays > 0 ? ` (+${state.bonusDays} bônus)` : ' de 7';
-        dom.settingsTrialStatus.textContent = `Teste Grátis: ${status.daysLeft} ${status.daysLeft === 1 ? 'dia restante' : 'dias restantes'}${bonusNote}`;
+        dom.settingsTrialStatus.textContent = `Teste Grátis (${status.cpfMasked}): ${status.daysLeft} ${status.daysLeft === 1 ? 'dia restante' : 'dias restantes'} de 7`;
         dom.settingsTrialStatus.className = 'status-pill status-local';
       } else {
-        dom.settingsTrialStatus.textContent = 'Teste de 7 dias expirado — Pagamento pendente';
+        dom.settingsTrialStatus.textContent = `Teste de 7 dias encerrado (${status.cpfMasked}) — Assinatura mensal necessária`;
         dom.settingsTrialStatus.className = 'status-pill status-expired';
       }
     }
@@ -478,29 +562,43 @@ window.CineFluxBilling = (function () {
      ======================================================================== */
   function openModal(options = {}) {
     if (!dom.modal) cacheDom();
-    state.pendingPlayAction = options.onSuccessPlay || null;
-
     const status = getStatus();
+
+    // Unregistered visitors clicking the trial pill go straight to Registration!
+    if (status.mode === 'guest') {
+      window.CineFluxAuth?.openModal('register', 'email', {
+        reason: options.onSuccessPlay ? 'play' : 'trial',
+        onSuccess: options.onSuccessPlay ? () => ensureCanWatch(options.onSuccessPlay) : null
+      });
+      return;
+    }
+    if (status.mode === 'needs-cpf') {
+      window.CineFluxAuth?.openCpfLinkModal(options.onSuccessPlay ? () => ensureCanWatch(options.onSuccessPlay) : null);
+      return;
+    }
+
+    state.pendingPlayAction = options.onSuccessPlay || null;
     dom.statusBanner.hidden = false;
     dom.stepCheckout.hidden = false;
     dom.stepSuccess.hidden = true;
 
     if (status.mode === 'expired') {
       dom.statusBanner.className = 'billing-banner banner-expired';
-      dom.statusBanner.innerHTML = '🔒 <strong>Seus 7 dias gratuitos encerraram.</strong> Escolha um plano abaixo para continuar assistindo em 4K UHD sem limites.';
-      dom.heading.textContent = 'Ative sua Assinatura CINEFLUX';
-      dom.subheading.textContent = 'Liberação imediata via PIX, Cartão ou Boleto após confirmação.';
+      dom.statusBanner.innerHTML = `🔒 <strong>Seus 7 dias gratuitos neste CPF (${status.cpfMasked}) encerraram.</strong> Ative a Assinatura Mensal para continuar assistindo sem limites.`;
+      dom.heading.textContent = 'Ative sua Assinatura Mensal';
+      dom.subheading.textContent = state.pricePending
+        ? 'O teste gratuito de 7 dias por CPF terminou. A assinatura mensal libera todo o catálogo.'
+        : 'Liberação imediata via PIX, Cartão ou Boleto após confirmação.';
     } else if (status.mode === 'subscribed') {
-      const p = PLANS[status.subscription.planId] || PLANS.premium;
       dom.statusBanner.className = 'billing-banner banner-vip';
-      dom.statusBanner.innerHTML = `👑 <strong>Assinatura ${p.name} ativa!</strong> Próxima renovação em ${status.subscription.renewsAt}. Você pode trocar de plano abaixo.`;
-      dom.heading.textContent = 'Gerenciar ou Trocar Plano';
-      dom.subheading.textContent = 'Escolha outro plano ou método de pagamento quando desejar.';
+      dom.statusBanner.innerHTML = `👑 <strong>Assinatura Mensal ativa!</strong> CPF ${status.cpfMasked} · Próxima renovação em ${status.subscription.renewsAt}.`;
+      dom.heading.textContent = 'Minha Assinatura CINEFLUX';
+      dom.subheading.textContent = 'Seu acesso total está liberado no PC e no aplicativo do celular.';
     } else {
       dom.statusBanner.className = 'billing-banner banner-trial';
-      dom.statusBanner.innerHTML = `🎁 <strong>Você ainda tem ${status.daysLeft} ${status.daysLeft === 1 ? 'dia grátis' : 'dias grátis'}!</strong> Aproveite à vontade ou garanta sua assinatura agora mesmo.`;
-      dom.heading.textContent = 'Escolha seu Plano CINEFLUX';
-      dom.subheading.textContent = 'Os 7 primeiros dias são 100% grátis. Assine agora ou quando o teste acabar.';
+      dom.statusBanner.innerHTML = `🎁 <strong>Você ainda tem ${status.daysLeft} ${status.daysLeft === 1 ? 'dia grátis' : 'dias grátis'} neste CPF (${status.cpfMasked})!</strong> Aproveite à vontade — após os 7 dias, continua na assinatura mensal.`;
+      dom.heading.textContent = 'Assinatura Mensal CINEFLUX';
+      dom.subheading.textContent = '7 dias grátis por CPF no cadastro · após o período gratuito, assinatura mensal.';
     }
 
     renderPlans();
@@ -532,28 +630,34 @@ window.CineFluxBilling = (function () {
   }
 
   function completeSubscription(methodLabel) {
-    const plan = PLANS[state.selectedPlan] || PLANS.premium;
+    const user = window.CineFluxAuth ? window.CineFluxAuth.getCurrentUser() : null;
+    if (!user || !user.cpfHash) {
+      window.CineFluxToast?.('Faça login com seu CPF antes de concluir a assinatura.');
+      return;
+    }
     const amount = getSelectedPrice();
-    const renewDays = state.selectedCycle === 'annual' ? 365 : 30;
-    const renewsAt = new Date(Date.now() + renewDays * 24 * 60 * 60 * 1000).toLocaleDateString('pt-BR');
+    const renewsAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toLocaleDateString('pt-BR');
     const invoiceCode = `CF-${Math.floor(100000 + Math.random() * 900000)}`;
 
-    state.subscription = {
+    const sub = {
       active: true,
-      planId: plan.id,
-      planName: plan.name,
-      cycle: state.selectedCycle,
+      planId: 'monthly',
+      planName: 'Assinatura Mensal CINEFLUX',
+      cycle: 'monthly',
       method: methodLabel,
       paidAmount: amount,
+      cpfMasked: user.cpfMasked || '***.***.***-**',
       activatedAt: new Date().toLocaleDateString('pt-BR'),
       renewsAt,
       invoiceCode
     };
 
+    state.subscriptionsByCpf[user.cpfHash] = sub;
     state.invoices.unshift({
       code: invoiceCode,
-      date: state.subscription.activatedAt,
-      planName: plan.name,
+      date: sub.activatedAt,
+      planName: sub.planName,
+      cpfMasked: sub.cpfMasked,
       method: methodLabel,
       amount: formatBRL(amount)
     });
@@ -565,32 +669,59 @@ window.CineFluxBilling = (function () {
     dom.statusBanner.hidden = true;
     dom.stepCheckout.hidden = true;
     dom.stepSuccess.hidden = false;
-    dom.successPlan.textContent = `${plan.name} · ${formatBRL(amount)}`;
+    dom.successPlan.textContent = `${sub.planName} · ${formatBRL(amount)}/mês`;
     dom.successDetails.textContent = `Pago via ${methodLabel} · Comprovante #${invoiceCode} · Próxima renovação em ${renewsAt}.`;
 
     if (typeof state.onStatusChange === 'function') state.onStatusChange(getStatus());
-    window.CineFluxToast?.(`Pagamento confirmado! Assinatura ${plan.name} liberada em 4K UHD.`);
+    window.CineFluxToast?.(`Pagamento confirmado! Assinatura Mensal liberada.`);
   }
 
   /* ========================================================================
-     ACCESS GUARD (Called before opening Video Player or on App Entry)
+     ACCESS GUARD (Registration + 7-Day Free Trial per CPF — Play-Only Gate!)
+     Visitors can browse the full catalog freely, but MUST register to Play!
      ======================================================================== */
   function ensureCanWatch(onAllowedPlay) {
-    const status = getStatus();
-    if (status.canWatch) {
+    // Allow platform owner when CINEADMIN is actively unlocked
+    if (window.CineFluxAdmin && window.CineFluxAdmin.isAdminUnlocked()) {
       if (typeof onAllowedPlay === 'function') onAllowedPlay();
       return true;
     }
+
+    const status = getStatus();
+
+    // 1. Visitor not signed in -> MUST register / sign in before pressing Play!
+    if (status.mode === 'guest') {
+      window.CineFluxAuth?.openModal('register', 'email', {
+        reason: 'play',
+        onSuccess: () => ensureCanWatch(onAllowedPlay)
+      });
+      window.CineFluxToast?.('🔒 Cadastre-se grátis com seu CPF para assistir (7 dias grátis por CPF)!');
+      return false;
+    }
+
+    // 2. Legacy signed-in account without CPF yet -> prompt CPF once
+    if (status.mode === 'needs-cpf') {
+      window.CineFluxAuth?.openCpfLinkModal(() => ensureCanWatch(onAllowedPlay));
+      window.CineFluxToast?.('🪪 Informe seu CPF para liberar seus 7 dias grátis e dar Play!');
+      return false;
+    }
+
+    // 3. Active 7-day CPF trial OR Active Monthly Subscription -> PLAY!
+    if (status.canWatch) {
+      window.CineFluxAuth?.syncCurrentUserTrialFromServer?.();
+      if (typeof onAllowedPlay === 'function') onAllowedPlay();
+      return true;
+    }
+
+    // 4. 7-day free trial expired for this CPF -> Monthly Paywall!
     openModal({ onSuccessPlay: onAllowedPlay });
-    window.CineFluxToast?.('Seus 7 dias grátis encerraram. Escolha um plano para continuar assistindo!');
+    window.CineFluxToast?.('🔒 Seus 7 dias grátis neste CPF encerraram. Ative a assinatura mensal para continuar assistindo!');
     return false;
   }
 
   function checkEntryPaywall() {
-    const status = getStatus();
-    if (status.mode === 'expired') {
-      openModal();
-    }
+    // Visitors browsing the catalog are NEVER blocked on entry; only expired logged-in accounts see paywall when playing
+    syncNavbarAndSettingsUI();
   }
 
   /* ========================================================================
@@ -776,29 +907,68 @@ window.CineFluxBilling = (function () {
       window.CineFluxToast?.('Chave PIX do recebedor salva no checkout!');
     });
 
-    dom.btnSimExpireTrial?.addEventListener('click', () => {
-      state.subscription = null;
-      state.bonusDays = 0;
-      state.trialStartedAt = Date.now() - SEVEN_DAYS_MS - 60000; // 7 days + 1 min ago
-      saveState();
-      syncNavbarAndSettingsUI();
+    async function applyAdminTrialAction(action) {
+      const user = window.CineFluxAuth ? window.CineFluxAuth.getCurrentUser() : null;
+      if (!user || !user.cpfHash) {
+        window.CineFluxToast?.('Entre primeiro em uma conta cadastrada com CPF para testar o período de 7 dias.');
+        return;
+      }
+      const now = Date.now();
+      let trialStartedAt = now;
+      let trialExpiresAt = now + SEVEN_DAYS_MS;
+
+      if (action === 'expire') {
+        delete state.subscriptionsByCpf[user.cpfHash];
+        trialStartedAt = now - SEVEN_DAYS_MS - 60000;
+        trialExpiresAt = now - 60000;
+      } else if (action === 'reset') {
+        delete state.subscriptionsByCpf[user.cpfHash];
+        trialStartedAt = now;
+        trialExpiresAt = now + SEVEN_DAYS_MS;
+      } else if (action === 'bonus7') {
+        const curExp = (state.cpfTrials[user.cpfHash] && state.cpfTrials[user.cpfHash].trialExpiresAt) || user.trialExpiresAt || now;
+        trialStartedAt = (state.cpfTrials[user.cpfHash] && state.cpfTrials[user.cpfHash].trialStartedAt) || user.trialStartedAt || now;
+        trialExpiresAt = Math.max(now, curExp) + SEVEN_DAYS_MS;
+      } else if (action === 'cancel') {
+        delete state.subscriptionsByCpf[user.cpfHash];
+        saveState();
+        syncNavbarAndSettingsUI();
+        return;
+      }
+
+      registerCpfTrial(user.cpfHash, {
+        cpfMasked: user.cpfMasked,
+        trialStartedAt,
+        trialExpiresAt
+      });
+
+      const isHttp = (window.location.protocol === 'http:' || window.location.protocol === 'https:') && window.location.hostname !== 'cineflux.local';
+      if (isHttp) {
+        fetch('/api/cpf-trial/admin-action', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cpfHash: user.cpfHash, cpfMasked: user.cpfMasked, action })
+        }).catch(() => {});
+      }
+      if (typeof state.onStatusChange === 'function') state.onStatusChange(getStatus());
+    }
+
+    dom.btnSimExpireTrial?.addEventListener('click', async () => {
+      await applyAdminTrialAction('expire');
       document.getElementById('settings-modal').hidden = true;
-      openModal();
-      window.CineFluxToast?.('Simulação ativada: 7 dias gratuitos encerrados!');
+      if (window.CineFluxAuth?.getCurrentUser()?.cpfHash) {
+        openModal();
+        window.CineFluxToast?.('Simulação ativada: 7 dias grátis do CPF atual encerrados!');
+      }
     });
 
-    dom.btnSimResetTrial?.addEventListener('click', () => {
-      state.subscription = null;
-      state.trialStartedAt = Date.now();
-      saveState();
-      syncNavbarAndSettingsUI();
-      window.CineFluxToast?.('Teste gratuito reiniciado para 7 dias completos!');
+    dom.btnSimResetTrial?.addEventListener('click', async () => {
+      await applyAdminTrialAction('reset');
+      window.CineFluxToast?.('Teste gratuito deste CPF reiniciado para 7 dias!');
     });
 
-    dom.btnSimCancelSub?.addEventListener('click', () => {
-      state.subscription = null;
-      saveState();
-      syncNavbarAndSettingsUI();
+    dom.btnSimCancelSub?.addEventListener('click', async () => {
+      await applyAdminTrialAction('cancel');
       window.CineFluxToast?.('Assinatura cancelada.');
     });
 
@@ -819,17 +989,42 @@ window.CineFluxBilling = (function () {
 
   function addBonusDays(days) {
     const n = parseInt(days, 10) || 0;
-    if (n <= 0) return;
-    const status = getStatus();
-    if (status.mode === 'expired') {
-      state.trialStartedAt = Date.now() - SEVEN_DAYS_MS;
-      state.bonusDays = n;
-    } else {
-      state.bonusDays = (state.bonusDays || 0) + n;
+    const user = window.CineFluxAuth ? window.CineFluxAuth.getCurrentUser() : null;
+    if (n <= 0 || !user || !user.cpfHash) return;
+    const now = Date.now();
+    const prev = state.cpfTrials[user.cpfHash];
+    const baseExp = Math.max(now, (prev && prev.trialExpiresAt) || user.trialExpiresAt || now);
+    registerCpfTrial(user.cpfHash, {
+      cpfMasked: user.cpfMasked,
+      trialStartedAt: (prev && prev.trialStartedAt) || user.trialStartedAt || now,
+      trialExpiresAt: baseExp + n * 24 * 60 * 60 * 1000
+    });
+    const isHttp = (window.location.protocol === 'http:' || window.location.protocol === 'https:') && window.location.hostname !== 'cineflux.local';
+    if (isHttp && n === 7) {
+      fetch('/api/cpf-trial/admin-action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cpfHash: user.cpfHash, cpfMasked: user.cpfMasked, action: 'bonus7' })
+      }).catch(() => {});
     }
+    if (typeof state.onStatusChange === 'function') state.onStatusChange(getStatus());
+  }
+
+  function setMonthlyPricing({ monthlyPrice, pricePending, supportWhatsapp } = {}) {
+    if (typeof monthlyPrice === 'number' && monthlyPrice > 0) state.monthlyPrice = Number(monthlyPrice.toFixed(2));
+    if (typeof pricePending === 'boolean') state.pricePending = pricePending;
+    if (typeof supportWhatsapp === 'string') state.supportWhatsapp = supportWhatsapp.trim();
     saveState();
     syncNavbarAndSettingsUI();
-    if (typeof state.onStatusChange === 'function') state.onStatusChange(getStatus());
+    if (dom.modal && !dom.modal.hidden) renderPlans();
+  }
+
+  function getPricingConfig() {
+    return {
+      monthlyPrice: state.monthlyPrice,
+      pricePending: state.pricePending,
+      supportWhatsapp: state.supportWhatsapp
+    };
   }
 
   function reloadFromStorage() {
@@ -842,6 +1037,11 @@ window.CineFluxBilling = (function () {
     openModal,
     closeModal,
     getStatus,
+    getStatusForUser,
+    getCpfTrialRecord,
+    registerCpfTrial,
+    setMonthlyPricing,
+    getPricingConfig,
     addBonusDays,
     ensureCanWatch,
     checkEntryPaywall,

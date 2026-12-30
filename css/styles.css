@@ -3162,6 +3162,69 @@ input:-webkit-autofill:focus {
   color: #bae6fd !important;
 }
 
+/* Mandatory Registration & Per-CPF 7-Day Trial Styles */
+.auth-gate-banner {
+  display: flex;
+  gap: 11px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(229, 9, 20, 0.16), rgba(245, 158, 11, 0.14));
+  border: 1px solid rgba(251, 191, 36, 0.42);
+}
+.auth-gate-ico {
+  font-size: 1.25rem;
+  line-height: 1.2;
+}
+.auth-gate-banner strong {
+  display: block;
+  font-size: 0.9rem;
+  color: #fde68a;
+  margin-bottom: 2px;
+}
+.auth-gate-banner p {
+  font-size: 0.78rem;
+  color: #e2e8f0;
+  line-height: 1.45;
+  margin: 0;
+}
+.label-cpf-hint {
+  color: #fde047;
+  font-weight: 600;
+  font-size: 0.74rem;
+}
+.cpf-privacy-note {
+  display: block;
+  font-size: 0.71rem;
+  color: var(--text-muted);
+  margin-top: 4px;
+  line-height: 1.35;
+}
+.billing-plans-grid.single-monthly-grid {
+  grid-template-columns: 1fr !important;
+}
+.billing-price-pending-box {
+  margin-top: 14px;
+  padding: 16px;
+  border-radius: 14px;
+  background: rgba(245, 158, 11, 0.09);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  text-align: center;
+}
+.billing-price-pending-box strong {
+  display: block;
+  font-size: 0.98rem;
+  color: #fde68a;
+  margin-bottom: 6px;
+}
+.billing-price-pending-box p {
+  font-size: 0.82rem;
+  color: #e2e8f0;
+  line-height: 1.5;
+  margin: 0 0 12px;
+}
+
 /* Mandatory Copyright & Uploader Responsibility Agreement Box */
 .studio-legal-box {
   padding: 13px 14px;
