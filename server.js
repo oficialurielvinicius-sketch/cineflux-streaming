@@ -26,7 +26,10 @@ const DB_FILE = path.join(DATA_DIR, 'cineflux-db.json');
 let FFMPEG_BIN = null;
 try {
   const staticPath = require('ffmpeg-static');
-  if (staticPath && fs.existsSync(staticPath)) FFMPEG_BIN = staticPath;
+  if (staticPath && fs.existsSync(staticPath)) {
+    try { fs.chmodSync(staticPath, 0o755); } catch {}
+    FFMPEG_BIN = staticPath;
+  }
 } catch {}
 if (!FFMPEG_BIN) {
   try {
@@ -49,6 +52,54 @@ function gdriveDirectUrl(fileId) {
   return `https://drive.usercontent.google.com/download?id=${encodeURIComponent(fileId)}&export=download&confirm=t`;
 }
 
+async function proxyGdriveRawHttp(req, res, fileId, contentType = 'video/mp4') {
+  const driveUrl = gdriveDirectUrl(fileId);
+  const upCtrl = new AbortController();
+  req.on('close', () => upCtrl.abort());
+  try {
+    const upHeaders = {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/125.0.0.0 Safari/537.36'
+    };
+    if (req.headers.range) upHeaders.Range = req.headers.range;
+    const upstream = await fetch(driveUrl, {
+      method: req.method === 'HEAD' ? 'HEAD' : 'GET',
+      headers: upHeaders,
+      redirect: 'follow',
+      signal: upCtrl.signal
+    });
+    const upCt = String(upstream.headers.get('content-type') || '').toLowerCase();
+    if (upstream.status >= 400 || upCt.includes('text/html')) {
+      res.writeHead(429, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Google Drive indisponível ou limite de cota excedido para este arquivo.');
+      return;
+    }
+    const outHeaders = {
+      'Content-Type': contentType,
+      'Content-Disposition': 'inline',
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'no-store',
+      'Access-Control-Allow-Origin': '*'
+    };
+    const cr = upstream.headers.get('content-range');
+    const cl = upstream.headers.get('content-length');
+    if (cr) outHeaders['Content-Range'] = cr;
+    if (cl) outHeaders['Content-Length'] = cl;
+    res.writeHead(upstream.status === 206 ? 206 : 200, outHeaders);
+    if (req.method === 'HEAD' || !upstream.body) {
+      res.end();
+      return;
+    }
+    const nodeStream = Readable.fromWeb(upstream.body);
+    nodeStream.on('error', () => { try { res.end(); } catch {} });
+    nodeStream.pipe(res);
+  } catch {
+    if (!res.headersSent) {
+      res.writeHead(502);
+      res.end('Upstream stream error');
+    }
+  }
+}
+
 async function probeGdriveFile(fileId) {
   const id = String(fileId || '').trim();
   if (!/^[A-Za-z0-9_-]{15,80}$/.test(id)) return { ok: false, error: 'ID do Google Drive inválido.' };
@@ -61,10 +112,11 @@ async function probeGdriveFile(fileId) {
   const timer = setTimeout(() => ctrl.abort(), 9000);
   let headRes;
   try {
+    // Check full-file availability first (respects Google Drive public sharing & quota policies cleanly)
     headRes = await fetch(url, {
       signal: ctrl.signal,
       headers: {
-        Range: 'bytes=0-63',
+        Range: 'bytes=0-',
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/125.0.0.0 Safari/537.36'
       },
       redirect: 'follow'
@@ -77,9 +129,15 @@ async function probeGdriveFile(fileId) {
 
   const ct = String(headRes.headers.get('content-type') || '').toLowerCase();
   if (headRes.status >= 400 || ct.includes('text/html')) {
+    let sample = '';
+    try { sample = (await headRes.text()).slice(0, 800); } catch {}
+    const isQuota = /quota exceeded|cota|too many users/i.test(sample);
     return {
       ok: false,
-      error: 'Google Drive bloqueou o acesso direto. Verifique se o arquivo está como "Qualquer pessoa com o link".'
+      quotaExceeded: isQuota,
+      error: isQuota
+        ? 'O Google Drive bloqueou este vídeo por limite de cota pública (arquivo muito grande ou muitos acessos). Use um MP4 menor ou hospede em Cloudflare R2 (10 GB grátis sem limite de plays).'
+        : 'Google Drive bloqueou o acesso. Verifique se o compartilhamento está em "Qualquer pessoa com o link".'
     };
   }
 
@@ -90,7 +148,14 @@ async function probeGdriveFile(fileId) {
   const fnMatch = cd.match(/filename\*?=(?:UTF-8'')?["']?([^"';\n]+)/i);
   const filename = fnMatch ? decodeURIComponent(fnMatch[1].trim()) : '';
 
-  const magicBuf = Buffer.from(await headRes.arrayBuffer());
+  // Read only first 64 bytes for container detection, then close upstream cleanly
+  let magicBuf = Buffer.alloc(0);
+  try {
+    const rdr = headRes.body.getReader();
+    const { value } = await rdr.read();
+    if (value) magicBuf = Buffer.from(value).subarray(0, 64);
+    await rdr.cancel();
+  } catch {}
   const magicHex = magicBuf.subarray(0, 16).toString('hex');
   const magicAscii = magicBuf.subarray(0, 16).toString('ascii');
 
@@ -106,12 +171,12 @@ async function probeGdriveFile(fileId) {
   let audioCodec = 'unknown';
   const audioTracks = [];
 
-  if (FFMPEG_BIN) {
+  if (FFMPEG_BIN && container !== 'mp4' && container !== 'webm') {
     try {
       await new Promise((resolve) => {
         const p = spawn(FFMPEG_BIN, ['-hide_banner', '-i', url], { windowsHide: true });
         let stderr = '';
-        const killT = setTimeout(() => { try { p.kill('SIGKILL'); } catch {} resolve(); }, 8000);
+        const killT = setTimeout(() => { try { p.kill('SIGKILL'); } catch {} resolve(); }, 9000);
         p.stderr.on('data', (c) => { stderr += c.toString('utf8'); });
         p.on('close', () => {
           clearTimeout(killT);
@@ -1093,52 +1158,14 @@ const server = http.createServer(async (req, res) => {
     }
 
     const effectiveMode = (reqMode === 'remux' || compat === 'h264' || info.mode === 'remux') && FFMPEG_BIN ? 'remux' : 'direct';
-    const driveUrl = gdriveDirectUrl(id);
 
     // MODE A: Direct HTTP 206 Byte-Range Pass-Through (0% CPU for .MP4 / .WEBM!)
     if (effectiveMode === 'direct') {
-      const upCtrl = new AbortController();
-      req.on('close', () => upCtrl.abort());
-      try {
-        const upHeaders = {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/125.0.0.0 Safari/537.36'
-        };
-        if (req.headers.range) upHeaders.Range = req.headers.range;
-        const upstream = await fetch(driveUrl, {
-          method: req.method === 'HEAD' ? 'HEAD' : 'GET',
-          headers: upHeaders,
-          redirect: 'follow',
-          signal: upCtrl.signal
-        });
-        const outHeaders = {
-          'Content-Type': info.container === 'webm' ? 'video/webm' : 'video/mp4',
-          'Content-Disposition': 'inline',
-          'Accept-Ranges': 'bytes',
-          'Cache-Control': 'no-store',
-          'Access-Control-Allow-Origin': '*'
-        };
-        const cr = upstream.headers.get('content-range');
-        const cl = upstream.headers.get('content-length');
-        if (cr) outHeaders['Content-Range'] = cr;
-        if (cl) outHeaders['Content-Length'] = cl;
-        res.writeHead(upstream.status === 206 ? 206 : 200, outHeaders);
-        if (req.method === 'HEAD' || !upstream.body) {
-          res.end();
-          return;
-        }
-        const nodeStream = Readable.fromWeb(upstream.body);
-        nodeStream.on('error', () => { try { res.end(); } catch {} });
-        nodeStream.pipe(res);
-      } catch {
-        if (!res.headersSent) {
-          res.writeHead(502);
-          res.end('Upstream stream error');
-        }
-      }
+      await proxyGdriveRawHttp(req, res, id, info.container === 'webm' ? 'video/webm' : 'video/mp4');
       return;
     }
 
-    // MODE B: Instant Zero-Wait FFmpeg Live-Remux (MKV / HEVC / EAC3 5.1 -> Fragmented MP4 AAC Stereo!)
+    // MODE B: Instant Zero-Wait FFmpeg Live-Remux via Loopback HTTP (MKV / HEVC / EAC3 5.1 -> Fragmented MP4 AAC Stereo!)
     if (req.method === 'HEAD') {
       res.writeHead(200, {
         'Content-Type': 'video/mp4',
@@ -1164,12 +1191,10 @@ const server = http.createServer(async (req, res) => {
       audioIdx = match ? match.audioIdx : 0;
     }
 
+    const driveUrl = gdriveDirectUrl(id);
     const ffArgs = ['-hide_banner', '-loglevel', 'error'];
     if (seekSec > 0) ffArgs.push('-ss', String(seekSec));
     ffArgs.push(
-      '-reconnect', '1',
-      '-reconnect_streamed', '1',
-      '-reconnect_delay_max', '3',
       '-i', driveUrl,
       '-map', '0:v:0',
       '-map', `0:a:${audioIdx}?`
