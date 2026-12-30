@@ -535,7 +535,7 @@
       if (dom.heroPrev) dom.heroPrev.hidden = true;
       if (dom.heroNext) dom.heroNext.hidden = true;
       dom.heroContent.innerHTML = `
-        <div class="hero-kicker">
+        <div class="hero-kicker" style="margin-top:18px;">
           <span class="hero-origin-pill"><span class="hero-origin-dot"></span>PLATAFORMA CINEFLUX · CATÁLOGO PRÓPRIO</span>
         </div>
         <h1 class="hero-title">Seu Cinema Pronto para Começar</h1>
@@ -548,11 +548,9 @@
         <p class="hero-synopsis">Todos os títulos de demonstração foram removidos. Adicione agora seus filmes, séries e animes com link do Google Drive, MP4 leve ou YouTube — a nota do IMDb e a sinopse em português são preenchidas automaticamente.</p>
         <div class="hero-actions">
           <button class="btn btn-primary" id="btn-hero-add-first" type="button">+ Publicar Primeiro Filme / Série</button>
-          <button class="btn btn-glass" id="btn-hero-open-admin" type="button">👑 Abrir Painel Admin</button>
         </div>
       `;
       document.getElementById('btn-hero-add-first')?.addEventListener('click', () => window.CineFluxStudio?.openModal('create'));
-      document.getElementById('btn-hero-open-admin')?.addEventListener('click', () => window.CineFluxAdmin?.openEntryGate());
       return;
     }
     if (dom.heroPrev) dom.heroPrev.hidden = items.length <= 1;
@@ -938,7 +936,7 @@
           <div class="empty-state" style="padding:48px 24px;">
             <div class="empty-icon">🍿</div>
             <h3>Seu catálogo está limpo e pronto!</h3>
-            <p>Clique em <strong>+ Adicionar</strong> (ou abra o Painel Admin) para subir o primeiro filme, série ou anime. Cole o link do seu <strong>Google Drive</strong> ou envie um arquivo para converter em MP4 leve.</p>
+            <p>Clique em <strong>+ Adicionar</strong> para subir o primeiro filme, série ou anime. Cole o link do seu <strong>Google Drive</strong> ou envie um arquivo para converter em MP4 leve.</p>
             <button class="btn btn-primary btn-sm" id="btn-home-empty-add" type="button">+ Adicionar Primeiro Título</button>
           </div>
         </section>

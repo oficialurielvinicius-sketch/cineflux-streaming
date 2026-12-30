@@ -1197,22 +1197,21 @@ window.CineFluxAdmin = (function () {
       }
     });
 
-    // 2. Secret 5x rapid click on top navbar logo
-    document.querySelector('.navbar .brand-lockup')?.addEventListener('click', () => {
-      state.logoClicks += 1;
-      clearTimeout(state.logoClickTimer);
-      if (state.logoClicks >= 5) {
-        state.logoClicks = 0;
-        openEntryGate();
-      } else {
-        state.logoClickTimer = setTimeout(() => { state.logoClicks = 0; }, 1400);
-      }
+    // 2. Secret 5x rapid click/tap on top logo (works on BOTH Desktop Navbar & Mobile App Topbar — zero visible Admin buttons!)
+    document.querySelectorAll('.navbar .brand-lockup, .mobile-topbar .brand-lockup').forEach((logoEl) => {
+      logoEl.addEventListener('click', () => {
+        state.logoClicks += 1;
+        clearTimeout(state.logoClickTimer);
+        if (state.logoClicks >= 5) {
+          state.logoClicks = 0;
+          openEntryGate();
+        } else {
+          state.logoClickTimer = setTimeout(() => { state.logoClicks = 0; }, 1500);
+        }
+      });
     });
 
-    // 3. Discreet footer lock trigger
-    document.getElementById('footer-open-admin')?.addEventListener('click', openEntryGate);
-
-    // 4. URL hash #admin
+    // 3. URL hash #admin
     const checkHash = () => {
       if (window.location.hash === '#admin') {
         openEntryGate();
