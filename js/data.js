@@ -15,9 +15,9 @@ window.CINEFLUX_DATA = (function () {
 
   const profiles = [
     {
-      id: 'uriel',
-      name: 'Uriel',
-      initial: 'U',
+      id: 'principal',
+      name: 'Visitante',
+      initial: 'V',
       tag: 'Principal · 4K VIP',
       gradient: 'linear-gradient(135deg, #e50914 0%, #7c3aed 100%)',
       isKids: false

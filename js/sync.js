@@ -16,8 +16,6 @@
     'cineflux_comments_v1',
     'cineflux_reports_v1',
     'cineflux_admin_config_v1',
-    'cineflux_admin_vault_v1',
-    'cineflux_admin_audit_v1',
     'cineflux_billing_v1',
     'cineflux_parental_v1',
     'cineflux_devices_v1',
@@ -31,7 +29,6 @@
     cineflux_comments_v1: 'Novos comentários sincronizados',
     cineflux_reports_v1: 'Relatos atualizados',
     cineflux_admin_config_v1: 'Alteração do Administrador aplicada',
-    cineflux_admin_vault_v1: 'Cofre Admin sincronizado',
     cineflux_billing_v1: 'Assinatura / PIX atualizado',
     cineflux_parental_v1: 'Controle Parental atualizado',
     cineflux_state_v1: 'Perfis e Minha Lista sincronizados'

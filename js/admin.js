@@ -186,7 +186,7 @@ window.CineFluxAdmin = (function () {
       setTimeout(() => dom.authPass.focus(), 40);
     } else {
       dom.formSetup.reset();
-      dom.setupOwner.value = 'Uriel';
+      dom.setupOwner.value = 'Administrador';
       dom.setupLogin.value = 'admin@cineflux.com';
       setTimeout(() => dom.setupPass.focus(), 40);
     }
@@ -872,7 +872,7 @@ window.CineFluxAdmin = (function () {
           <form id="form-adm-change-creds" class="auth-form" style="margin-top:0;">
             <div class="form-field">
               <label for="adm-upd-owner">Seu Nome (Proprietário)</label>
-              <input id="adm-upd-owner" type="text" class="text-input" value="${escapeHtml(state.vault?.ownerName || 'Uriel')}">
+              <input id="adm-upd-owner" type="text" class="text-input" value="${escapeHtml(state.vault?.ownerName || 'Administrador')}">
             </div>
             <div class="form-field">
               <label for="adm-upd-login">Login / E-mail de Admin</label>

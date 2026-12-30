@@ -351,7 +351,7 @@ async function listCloudS3Videos() {
   files.sort((a, b) => String(b.lastModified).localeCompare(String(a.lastModified)));
   return {
     ok: true,
-    bucket: S3_CONFIG.bucket,
+    bucket: 'Nuvem Privada',
     files,
     totalBytes,
     totalMB: Number((totalBytes / (1024 * 1024)).toFixed(1))
@@ -529,8 +529,8 @@ function getMediaStorageStats() {
       ? 'cloud-r2-permanent'
       : (process.env.RENDER_EXTERNAL_URL ? 'render-cloud-temp' : 'local-pc-disk'),
     mediaFolder: isCloudS3Enabled()
-      ? `Nuvem Permanente (${S3_CONFIG.bucket})`
-      : (process.env.RENDER_EXTERNAL_URL ? 'Render Cloud (/media)' : MEDIA_DIR),
+      ? 'Nuvem Privada (Servidor Seguro)'
+      : (process.env.RENDER_EXTERNAL_URL ? 'Nuvem Segura (/media)' : 'Servidor Local'),
     storedVideosCount: count,
     storedVideosMB: Number((totalBytes / (1024 * 1024)).toFixed(2))
   };
@@ -702,8 +702,12 @@ const MIME_TYPES = {
   '.woff2': 'font/woff2'
 };
 
-// Shared Platform Database (persisted to disk)
-const PRIVATE_NEVER_SYNC_KEYS = new Set(['cineflux_private_upload_keys_v1']);
+// Shared Platform Database (persisted to disk + Backblaze B2; NEVER sync admin vault/audit or private keys publicly!)
+const PRIVATE_NEVER_SYNC_KEYS = new Set([
+  'cineflux_private_upload_keys_v1',
+  'cineflux_admin_vault_v1',
+  'cineflux_admin_audit_v1'
+]);
 const UPLOADER_IDENTITY_FIELDS = [
   'ownerId', 'ownerName', 'author', 'authorName', 'addedBy', 'addedById',
   'addedByName', 'accountId', 'profileId', 'email', 'phone', 'uploader',
@@ -1294,7 +1298,6 @@ const server = http.createServer(async (req, res) => {
     const hasTvApk = fs.existsSync(tvApkFile);
     const tvApkSizeMB = hasTvApk ? Number((fs.statSync(tvApkFile).size / (1024 * 1024)).toFixed(2)) : 0;
     return sendJson(res, 200, {
-      ip,
       port: PORT,
       origin,
       isOnlineHttps: origin.startsWith('https://'),
@@ -1694,7 +1697,7 @@ const server = http.createServer(async (req, res) => {
         key,
         uploadUrl,
         playUrl,
-        bucket: S3_CONFIG.bucket,
+        bucket: 'Nuvem Privada',
         maxBytes: maxDirectBytes
       });
     } catch (err) {
@@ -2075,7 +2078,11 @@ const server = http.createServer(async (req, res) => {
     const isDynamicAsset = ext === '.html' || ext === '.js' || ext === '.css' || ext === '.webmanifest';
     const headers = {
       'Content-Type': contentType,
-      'Cache-Control': isDynamicAsset ? 'no-store, no-cache, must-revalidate, max-age=0' : 'public, max-age=86400'
+      'Cache-Control': isDynamicAsset ? 'no-store, no-cache, must-revalidate, max-age=0' : 'public, max-age=86400',
+      'Referrer-Policy': 'no-referrer',
+      'X-Content-Type-Options': 'nosniff',
+      'X-Robots-Tag': 'noindex, nofollow',
+      'Permissions-Policy': 'geolocation=(), camera=(), microphone=()'
     };
     if (isDynamicAsset) {
       headers.Pragma = 'no-cache';
