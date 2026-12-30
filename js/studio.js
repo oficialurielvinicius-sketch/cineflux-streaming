@@ -1693,6 +1693,40 @@ window.CineFluxStudio = (function () {
       }
     }
 
+    document.getElementById('btn-auto-find-subs')?.addEventListener('click', async () => {
+      const q = (dom.title.value || '').trim();
+      if (!q && !state.imdbId) {
+        window.CineFluxToast?.('Digite o nome do filme ou série primeiro.');
+        dom.title.focus();
+        return;
+      }
+      if (dom.subHint) dom.subHint.textContent = '✨ Buscando legendas PT-BR e Inglês automáticas...';
+      try {
+        const qs = new URLSearchParams({
+          imdbId: state.imdbId || '',
+          title: q,
+          type: state.selectedType || 'movie',
+          season: '1',
+          episode: '1'
+        });
+        const resp = await fetch(`/api/auto-subtitles?${qs.toString()}`, { cache: 'no-store' });
+        const data = await resp.json();
+        if (!data || !data.ok) {
+          if (dom.subHint) dom.subHint.textContent = '⚠ Nenhuma legenda automática encontrada para esse título — você pode enviar um .SRT manualmente.';
+          return;
+        }
+        if (data.ptTracks && data.ptTracks[0] && dom.subPt) dom.subPt.value = data.ptTracks[0].url;
+        if (data.enTracks && data.enTracks[0] && dom.subEn) dom.subEn.value = data.enTracks[0].url;
+        if (dom.audioLeg) dom.audioLeg.checked = true;
+        if (dom.subHint) {
+          dom.subHint.innerHTML = `✅ Legendas automáticas encontradas: <strong>${(data.ptTracks || []).length} PT-BR</strong> e <strong>${(data.enTracks || []).length} Inglês</strong>!`;
+        }
+        window.CineFluxToast?.('✨ Legendas PT-BR & EN preenchidas automaticamente!');
+      } catch {
+        if (dom.subHint) dom.subHint.textContent = '⚠ Erro ao buscar legendas automáticas.';
+      }
+    });
+
     dom.subPtFile?.addEventListener('change', () => {
       const f = dom.subPtFile.files && dom.subPtFile.files[0];
       if (f) uploadSubtitleToCloud(f, dom.subPt, 'PT-BR');

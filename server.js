@@ -42,6 +42,69 @@ if (!fs.existsSync(MEDIA_DIR)) {
   try { fs.mkdirSync(MEDIA_DIR, { recursive: true }); } catch {}
 }
 
+// Automatic Subtitle Lookup (OpenSubtitles v3 public CDN — zero API key, prioritizes PT-BR "pob" first!)
+async function lookupAutoSubtitles({ imdbId = '', title = '', type = 'movie', season = 1, episode = 1 } = {}) {
+  let resolvedId = String(imdbId || '').trim();
+  let mediaType = type === 'series' || type === 'anime' ? 'series' : 'movie';
+
+  if (!/^tt\d{5,10}$/.test(resolvedId) && title) {
+    try {
+      const results = await searchImdbTitles(title);
+      if (results && results.length) {
+        const best = results.find((r) => (mediaType === 'series' ? r.type !== 'movie' : r.type === 'movie')) || results[0];
+        if (best && best.imdbId) {
+          resolvedId = best.imdbId;
+          if (best.type === 'series' || best.type === 'anime') mediaType = 'series';
+        }
+      }
+    } catch {}
+  }
+
+  if (!/^tt\d{5,10}$/.test(resolvedId)) {
+    return { ok: false, imdbId: '', ptTracks: [], enTracks: [], error: 'Título sem correspondência no IMDb.' };
+  }
+
+  const cacheKey = `autosub:${mediaType}:${resolvedId}:${season}:${episode}`;
+  const cached = cacheGet(cacheKey);
+  if (cached) return cached;
+
+  const subId = mediaType === 'series' ? `${resolvedId}:${Number(season) || 1}:${Number(episode) || 1}` : resolvedId;
+  const apiUrl = `https://opensubtitles-v3.strem.io/subtitles/${mediaType}/${encodeURIComponent(subId)}.json`;
+  const data = await fetchJsonWithTimeout(apiUrl, 7000);
+  const list = (data && Array.isArray(data.subtitles)) ? data.subtitles : [];
+
+  const isAllowedSubUrl = (u) => typeof u === 'string' && /^https:\/\/[a-z0-9.-]*strem\.io\//i.test(u);
+
+  // Strictly prioritize Brazilian Portuguese (pob / pt-br) BEFORE European Portuguese (por)!
+  const pob = list.filter((s) => /^(pob|pt-br|pb)$/i.test(String(s.lang || '')) && isAllowedSubUrl(s.url));
+  const por = list.filter((s) => /^(por|pt|pt-pt)$/i.test(String(s.lang || '')) && isAllowedSubUrl(s.url));
+  const eng = list.filter((s) => /^(eng|en)$/i.test(String(s.lang || '')) && isAllowedSubUrl(s.url));
+
+  const ptRaw = [...pob, ...por].slice(0, 4);
+  const enRaw = eng.slice(0, 3);
+
+  const ptTracks = ptRaw.map((s, i) => ({
+    label: /^(pob|pt-br|pb)$/i.test(String(s.lang || '')) ? `Português (BR) #${i + 1}` : `Português #${i + 1}`,
+    lang: 'pt-BR',
+    url: `/api/proxy-subtitle?url=${encodeURIComponent(s.url)}`
+  }));
+  const enTracks = enRaw.map((s, i) => ({
+    label: `Inglês #${i + 1}`,
+    lang: 'en-US',
+    url: `/api/proxy-subtitle?url=${encodeURIComponent(s.url)}`
+  }));
+
+  const result = {
+    ok: ptTracks.length > 0 || enTracks.length > 0,
+    imdbId: resolvedId,
+    mediaType,
+    ptTracks,
+    enTracks
+  };
+  cacheSet(cacheKey, result);
+  return result;
+}
+
 // Active Smart TV QR Code Login Sessions: token -> { token, shortCode, status, payload, expiresAt }
 const tvLoginSessions = new Map();
 const tvLoginByCode = new Map();
@@ -2066,6 +2129,70 @@ const server = http.createServer(async (req, res) => {
     } catch (err) {
       return sendJson(res, 500, { ok: false, error: err.message });
     }
+  }
+
+  // 5d-sub3. Automatic Subtitle Discovery by IMDb ID or Movie/Series Title (zero API key, PT-BR prioritized!)
+  if (pathname === '/api/auto-subtitles' && req.method === 'GET') {
+    const imdbId = parsedUrl.searchParams.get('imdbId') || '';
+    const title = parsedUrl.searchParams.get('title') || '';
+    const type = parsedUrl.searchParams.get('type') || 'movie';
+    const season = Number(parsedUrl.searchParams.get('season') || 1);
+    const episode = Number(parsedUrl.searchParams.get('episode') || 1);
+    try {
+      const found = await lookupAutoSubtitles({ imdbId, title, type, season, episode });
+      return sendJson(res, 200, found);
+    } catch (err) {
+      return sendJson(res, 200, { ok: false, ptTracks: [], enTracks: [], error: err.message });
+    }
+  }
+
+  // 5d-sub4. Clean CORS-free SRT->WebVTT Proxy for Stremio OpenSubtitles CDN (strictly scoped to *.strem.io!)
+  if (pathname === '/api/proxy-subtitle' && req.method === 'GET') {
+    const targetUrl = String(parsedUrl.searchParams.get('url') || '').trim();
+    if (!/^https:\/\/[a-z0-9.-]*strem\.io\//i.test(targetUrl)) {
+      res.writeHead(400);
+      res.end('Invalid subtitle source');
+      return;
+    }
+    const cacheKey = `subvtt:${targetUrl}`;
+    const cachedVtt = cacheGet(cacheKey);
+    if (cachedVtt) {
+      res.writeHead(200, {
+        'Content-Type': 'text/vtt; charset=utf-8',
+        'Cache-Control': 'public, max-age=86400',
+        'Access-Control-Allow-Origin': '*'
+      });
+      res.end(cachedVtt);
+      return;
+    }
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 9000);
+      const up = await fetch(targetUrl, {
+        signal: ctrl.signal,
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; CineFlux/2.0)' }
+      });
+      clearTimeout(t);
+      if (!up.ok) {
+        res.writeHead(404);
+        res.end('Subtitle unavailable');
+        return;
+      }
+      const arrBuf = await up.arrayBuffer();
+      const rawText = decodeSubtitleBuffer(Buffer.from(arrBuf));
+      const { vtt } = convertSrtToVtt(rawText);
+      cacheSet(cacheKey, vtt);
+      res.writeHead(200, {
+        'Content-Type': 'text/vtt; charset=utf-8',
+        'Cache-Control': 'public, max-age=86400',
+        'Access-Control-Allow-Origin': '*'
+      });
+      res.end(vtt);
+    } catch {
+      res.writeHead(502);
+      res.end('Subtitle fetch error');
+    }
+    return;
   }
 
   // 5d-sub2. Serve Permanent Cloud Subtitle (.vtt)
