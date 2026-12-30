@@ -224,77 +224,153 @@ async function probeGdriveFile(fileId) {
 }
 
 const S3_CONFIG = {
-  endpoint: (process.env.S3_ENDPOINT || process.env.R2_ENDPOINT || '').replace(/\/+$/, ''),
-  bucket: (process.env.S3_BUCKET || process.env.R2_BUCKET || '').trim(),
-  accessKeyId: (process.env.S3_ACCESS_KEY_ID || process.env.R2_ACCESS_KEY_ID || '').trim(),
-  secretAccessKey: (process.env.S3_SECRET_ACCESS_KEY || process.env.R2_SECRET_ACCESS_KEY || '').trim(),
+  endpoint: (process.env.S3_ENDPOINT || process.env.R2_ENDPOINT || process.env.B2_ENDPOINT || '').replace(/\/+$/, ''),
+  bucket: (process.env.S3_BUCKET || process.env.R2_BUCKET || process.env.B2_BUCKET || '').trim(),
+  accessKeyId: (process.env.S3_ACCESS_KEY_ID || process.env.R2_ACCESS_KEY_ID || process.env.B2_KEY_ID || '').trim(),
+  secretAccessKey: (process.env.S3_SECRET_ACCESS_KEY || process.env.R2_SECRET_ACCESS_KEY || process.env.B2_APP_KEY || '').trim(),
   publicUrl: (process.env.S3_PUBLIC_URL || process.env.R2_PUBLIC_URL || '').replace(/\/+$/, ''),
-  region: (process.env.S3_REGION || process.env.R2_REGION || 'auto').trim()
+  region: (process.env.S3_REGION || process.env.R2_REGION || process.env.B2_REGION || '').trim()
 };
 
-function isCloudS3Enabled() {
-  return Boolean(S3_CONFIG.endpoint && S3_CONFIG.bucket && S3_CONFIG.accessKeyId && S3_CONFIG.secretAccessKey && S3_CONFIG.publicUrl);
+function getS3Region() {
+  if (S3_CONFIG.region) return S3_CONFIG.region;
+  const m = S3_CONFIG.endpoint.match(/s3\.([a-z0-9-]+)\.backblazeb2\.com/i);
+  if (m && m[1]) return m[1];
+  return 'auto';
 }
 
-// Zero-dependency AWS SigV4 streaming PUT uploader (works with Cloudflare R2, Backblaze B2 & Amazon S3!)
-async function uploadFileToCloudS3(localFilePath, objectKey, contentType = 'video/mp4') {
-  const https = require('https');
-  const ep = new URL(S3_CONFIG.endpoint);
-  const canonicalUri = `/${encodeURIComponent(S3_CONFIG.bucket)}/${objectKey.split('/').map(encodeURIComponent).join('/')}`;
+function isCloudS3Enabled() {
+  // Works with BOTH Public Buckets (R2) AND 100% Free Private Buckets (Backblaze B2 — NO credit card needed!)
+  return Boolean(S3_CONFIG.endpoint && S3_CONFIG.bucket && S3_CONFIG.accessKeyId && S3_CONFIG.secretAccessKey);
+}
+
+function buildS3SigV4Headers(method, objectKey, extraHeaders = {}, payloadHash = 'UNSIGNED-PAYLOAD') {
+  const ep = new URL(S3_CONFIG.endpoint.startsWith('http') ? S3_CONFIG.endpoint : `https://${S3_CONFIG.endpoint}`);
+  const cleanKey = String(objectKey || '').replace(/^\/+/, '');
+  const canonicalUri = `/${encodeURIComponent(S3_CONFIG.bucket)}/${cleanKey.split('/').map(encodeURIComponent).join('/')}`;
   const now = new Date();
   const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
   const dateStamp = amzDate.slice(0, 8);
-  const payloadHash = 'UNSIGNED-PAYLOAD';
-  const stat = fs.statSync(localFilePath);
+  const region = getS3Region();
 
-  const canonicalHeaders =
-    `content-disposition:inline\n` +
-    `content-type:${contentType}\n` +
-    `host:${ep.host}\n` +
-    `x-amz-content-sha256:${payloadHash}\n` +
-    `x-amz-date:${amzDate}\n`;
-  const signedHeaders = 'content-disposition;content-type;host;x-amz-content-sha256;x-amz-date';
-  const canonicalRequest = `PUT\n${canonicalUri}\n\n${canonicalHeaders}\n${signedHeaders}\n${payloadHash}`;
+  const merged = {
+    host: ep.host,
+    'x-amz-content-sha256': payloadHash,
+    'x-amz-date': amzDate
+  };
+  for (const [k, v] of Object.entries(extraHeaders)) {
+    if (v !== undefined && v !== null && v !== '') merged[k.toLowerCase()] = String(v);
+  }
+  const sortedKeys = Object.keys(merged).sort();
+  const canonicalHeaders = sortedKeys.map((k) => `${k}:${merged[k].trim()}\n`).join('');
+  const signedHeaders = sortedKeys.join(';');
+  const canonicalRequest = `${method}\n${canonicalUri}\n\n${canonicalHeaders}\n${signedHeaders}\n${payloadHash}`;
   const hashHex = (v) => crypto.createHash('sha256').update(v).digest('hex');
   const hmac = (k, v) => crypto.createHmac('sha256', k).update(v).digest();
 
-  const scope = `${dateStamp}/${S3_CONFIG.region}/s3/aws4_request`;
+  const scope = `${dateStamp}/${region}/s3/aws4_request`;
   const stringToSign = `AWS4-HMAC-SHA256\n${amzDate}\n${scope}\n${hashHex(canonicalRequest)}`;
   const kDate = hmac(`AWS4${S3_CONFIG.secretAccessKey}`, dateStamp);
-  const kRegion = hmac(kDate, S3_CONFIG.region);
+  const kRegion = hmac(kDate, region);
   const kService = hmac(kRegion, 's3');
   const kSigning = hmac(kService, 'aws4_request');
   const signature = crypto.createHmac('sha256', kSigning).update(stringToSign).digest('hex');
-  const authHeader = `AWS4-HMAC-SHA256 Credential=${S3_CONFIG.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+
+  return {
+    ep,
+    canonicalUri,
+    headers: {
+      ...merged,
+      Authorization: `AWS4-HMAC-SHA256 Credential=${S3_CONFIG.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`
+    }
+  };
+}
+
+// Zero-dependency AWS SigV4 streaming PUT uploader (Cloudflare R2, Backblaze B2 Private/Public & AWS S3!)
+async function uploadFileToCloudS3(localFilePath, objectKey, contentType = 'video/mp4') {
+  const https = require('https');
+  const stat = fs.statSync(localFilePath);
+  const signed = buildS3SigV4Headers('PUT', objectKey, {
+    'content-disposition': 'inline',
+    'content-type': contentType
+  }, 'UNSIGNED-PAYLOAD');
 
   await new Promise((resolve, reject) => {
     const req = https.request({
-      hostname: ep.hostname,
-      port: ep.port || 443,
-      path: canonicalUri,
+      hostname: signed.ep.hostname,
+      port: signed.ep.port || 443,
+      path: signed.canonicalUri,
       method: 'PUT',
       headers: {
-        Host: ep.host,
-        'Content-Type': contentType,
-        'Content-Disposition': 'inline',
-        'Content-Length': stat.size,
-        'x-amz-content-sha256': payloadHash,
-        'x-amz-date': amzDate,
-        Authorization: authHeader
+        ...signed.headers,
+        'Content-Length': stat.size
       }
     }, (res) => {
       let body = '';
       res.on('data', (c) => { body += c.toString('utf8'); });
       res.on('end', () => {
         if (res.statusCode >= 200 && res.statusCode < 300) resolve();
-        else reject(new Error(`Cloud S3/R2 PUT falhou (${res.statusCode}): ${body.slice(0, 200)}`));
+        else reject(new Error(`Cloud S3/B2/R2 PUT falhou (${res.statusCode}): ${body.slice(0, 200)}`));
       });
     });
     req.on('error', reject);
     fs.createReadStream(localFilePath).pipe(req);
   });
 
-  return `${S3_CONFIG.publicUrl}/${objectKey}`;
+  if (S3_CONFIG.publicUrl) {
+    return `${S3_CONFIG.publicUrl}/${objectKey}`;
+  }
+  return `/api/cloud-video?key=${encodeURIComponent(objectKey)}`;
+}
+
+// Signed HTTP 206 streaming proxy for PRIVATE Backblaze B2 / S3 / R2 buckets (100% Play-Only, zero public download link!)
+function streamPrivateCloudVideo(req, res, objectKey) {
+  if (!isCloudS3Enabled()) {
+    res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Armazenamento em nuvem S3/B2/R2 não configurado.');
+    return;
+  }
+  const https = require('https');
+  const method = req.method === 'HEAD' ? 'HEAD' : 'GET';
+  const extra = {};
+  if (req.headers.range) extra.range = req.headers.range;
+  const emptySha = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+  const signed = buildS3SigV4Headers(method, objectKey, extra, emptySha);
+
+  const upReq = https.request({
+    hostname: signed.ep.hostname,
+    port: signed.ep.port || 443,
+    path: signed.canonicalUri,
+    method,
+    headers: signed.headers
+  }, (upRes) => {
+    const outHeaders = {
+      'Content-Type': upRes.headers['content-type'] || 'video/mp4',
+      'Content-Disposition': 'inline',
+      'Accept-Ranges': 'bytes',
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'private, max-age=3600',
+      'Access-Control-Allow-Origin': '*'
+    };
+    if (upRes.headers['content-range']) outHeaders['Content-Range'] = upRes.headers['content-range'];
+    if (upRes.headers['content-length']) outHeaders['Content-Length'] = upRes.headers['content-length'];
+    res.writeHead(upRes.statusCode || 200, outHeaders);
+    if (method === 'HEAD') {
+      upRes.resume();
+      res.end();
+      return;
+    }
+    upRes.pipe(res);
+  });
+
+  req.on('close', () => { try { upReq.destroy(); } catch {} });
+  upReq.on('error', () => {
+    if (!res.headersSent) {
+      res.writeHead(502);
+      res.end('Erro ao conectar ao servidor de vídeo na nuvem.');
+    }
+  });
+  upReq.end();
 }
 
 function getMediaStorageStats() {
@@ -1342,6 +1418,18 @@ const server = http.createServer(async (req, res) => {
       if (sid && activeRemuxProcs.get(sid) === proc) activeRemuxProcs.delete(sid);
       try { res.end(); } catch {}
     });
+    return;
+  }
+
+  // 5j. Private Cloud S3 / Backblaze B2 / R2 Signed HTTP 206 Video Streaming (100% Free Private Bucket, Play-Only!)
+  if (pathname === '/api/cloud-video' && (req.method === 'GET' || req.method === 'HEAD')) {
+    const key = String(parsedUrl.searchParams.get('key') || '').trim();
+    if (!key || key.includes('..') || key.length > 300) {
+      res.writeHead(400);
+      res.end('Invalid key');
+      return;
+    }
+    streamPrivateCloudVideo(req, res, key);
     return;
   }
 

@@ -629,7 +629,12 @@ window.CineFluxPlayer = (function () {
       updateRotateButtonsUI();
     }
 
-    const streamUrl = (episode && episode.videoUrl) || item.videoUrl;
+    let streamUrl = (episode && episode.videoUrl) || item.videoUrl;
+    // Allow shorthand b2://<filename.mp4> or cloud://<filename.mp4> for private Backblaze B2 / S3 buckets!
+    if (/^(?:b2|cloud):\/\//i.test(String(streamUrl || ''))) {
+      const key = String(streamUrl).replace(/^(?:b2|cloud):\/\//i, '').replace(/^\/+/, '');
+      streamUrl = `/api/cloud-video?key=${encodeURIComponent(key)}`;
+    }
     const ytId = extractYoutubeId(streamUrl);
     const gdriveId = extractGoogleDriveId(streamUrl);
     const universalEmbed = (!ytId && !gdriveId) ? extractUniversalEmbedUrl(streamUrl) : null;
