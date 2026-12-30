@@ -1342,7 +1342,9 @@ window.CineFluxStudio = (function () {
           dom.cloudPicker.innerHTML = '<div class="cloud-picker-empty">⚠ Servidor de nuvem Backblaze B2 não encontrado.</div>';
           return;
         }
-        const usedPct = Math.min(100, Math.round((data.totalMB / 10240) * 100));
+        const usedGB = (data.totalBytes / 1e9).toFixed(2);
+        const capGB = 140;
+        const usedPct = Math.min(100, Math.round(((data.totalBytes / 1e9) / capGB) * 100));
         const targetLabel = epIdx === null ? 'Filme / Principal' : `Episódio ${epIdx + 1}`;
         const listHtml = data.files.length
           ? data.files.map((f) => `
@@ -1357,7 +1359,7 @@ window.CineFluxStudio = (function () {
           <div class="cloud-picker-head">
             <div>
               <strong>☁️ Nuvem Privada: ${data.bucket}</strong>
-              <span>Selecionando para: <b>${targetLabel}</b> · ${data.totalMB} MB / 10 GB grátis (${usedPct}%)</span>
+              <span>Selecionando para: <b>${targetLabel}</b> · ${usedGB} GB / ${capGB} GB (${usedPct}%)</span>
             </div>
             <div style="display:flex; gap:6px;">
               <button type="button" class="btn btn-glass btn-sm" data-refresh-cloud-picker="1">🔄 Atualizar</button>
@@ -1442,7 +1444,7 @@ window.CineFluxStudio = (function () {
       const maxDirectBytes = 5000 * 1024 * 1024; // 5 GB
 
       if (file.size > maxDirectBytes) {
-        dom.videoFileHint.innerHTML = `⚠ Arquivo muito grande (${fmtMB(file.size)} — limite 5 GB por vídeo; seu plano grátis tem 10 GB no total). Passe antes no <strong>CONVERTER-PARA-MP4-LEVE.bat</strong> no PC para ficar em ~1 a 2 GB Full HD 1080p!`;
+        dom.videoFileHint.innerHTML = `⚠ Arquivo muito grande (${fmtMB(file.size)} — limite 5 GB por vídeo). Passe antes no <strong>CONVERTER-PARA-MP4-LEVE.bat</strong> no PC para ficar em ~1 a 2 GB Full HD 1080p!`;
         dom.videoFile.value = '';
         return;
       }
