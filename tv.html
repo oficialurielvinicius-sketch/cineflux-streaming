@@ -1,0 +1,1758 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>CINEFLUX TV — Cinema 4K para Smart TV</title>
+  <link rel="stylesheet" href="css/tv.css?v=20260430">
+  <meta name="description" content="Assista aos maiores lançamentos de filmes, séries exclusivas e animes em 4K UHD, dublado e legendado.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#07080d">
+  <link rel="apple-touch-icon" href="assets/icons/app-icon-512.jpg">
+  <link rel="stylesheet" href="css/styles.css?v=20260430">
+  <link rel="stylesheet" href="css/mobile.css?v=20260430">
+</head>
+<body class="is-smart-tv">
+  <!-- Smart TV Cinema Splash Screen -->
+  <div id="tv-splash" class="tv-splash" aria-hidden="true">
+    <img class="tv-splash-logo" src="assets/icons/icon-512.png" alt="CINEFLUX TV">
+    <div class="brand-lockup brand-lockup-lg">
+      <span class="brand-name">CINE<span class="brand-accent">FLUX</span> TV</span>
+    </div>
+    <span class="tv-splash-tag">ANDROID TV · TCL · SAMSUNG · LG</span>
+  </div>
+
+  <!-- Fixed Left Smart TV D-Pad Navigation Rail -->
+  <aside id="tv-sidebar" class="tv-sidebar" aria-label="Menu Smart TV">
+    <div class="tv-brand-head">
+      <span class="tv-brand-mark">CF</span>
+      <span class="tv-brand-title">CINE<span class="brand-accent">FLUX</span><small>SMART TV 4K</small></span>
+    </div>
+
+    <button id="tv-btn-search" class="tv-nav-item" type="button">
+      <span class="tv-nav-ico">🔍</span>
+      <span class="tv-nav-label">Buscar</span>
+    </button>
+    <button class="tv-nav-item active" data-tv-nav="inicio" type="button">
+      <span class="tv-nav-ico">🏠</span>
+      <span class="tv-nav-label">Início</span>
+    </button>
+    <button class="tv-nav-item" data-tv-nav="filmes" type="button">
+      <span class="tv-nav-ico">🎬</span>
+      <span class="tv-nav-label">Filmes</span>
+    </button>
+    <button class="tv-nav-item" data-tv-nav="series" type="button">
+      <span class="tv-nav-ico">📺</span>
+      <span class="tv-nav-label">Séries</span>
+    </button>
+    <button class="tv-nav-item" data-tv-nav="animes" type="button">
+      <span class="tv-nav-ico">⚔️</span>
+      <span class="tv-nav-label">Animes</span>
+    </button>
+    <button class="tv-nav-item" data-tv-nav="bombando" type="button">
+      <span class="tv-nav-ico">🔥</span>
+      <span class="tv-nav-label">Top 10</span>
+    </button>
+    <button class="tv-nav-item" data-tv-nav="minha-lista" type="button">
+      <span class="tv-nav-ico">❤️</span>
+      <span class="tv-nav-label">Minha Lista</span>
+    </button>
+
+    <div class="tv-sidebar-spacer"></div>
+
+    <button id="tv-btn-account" class="tv-nav-item" type="button">
+      <span class="tv-nav-ico">👤</span>
+      <span id="tv-nav-account-label" class="tv-nav-label">Entrar / CPF</span>
+    </button>
+    <button id="tv-btn-billing" class="tv-nav-item" type="button">
+      <span class="tv-nav-ico">👑</span>
+      <span class="tv-nav-label">7 Dias &amp; Plano</span>
+    </button>
+    <button id="tv-btn-refresh" class="tv-nav-item" type="button">
+      <span class="tv-nav-ico">🔄</span>
+      <span class="tv-nav-label">Atualizar</span>
+    </button>
+    <div id="tv-trial-pill" class="tv-status-pill">🎁 7d CPF</div>
+  </aside>
+  <!-- Dynamic Ambient Backdrop Glow (Max-inspired subtle cinema lighting) -->
+  <div id="ambient-glow" class="ambient-glow" aria-hidden="true"></div>
+
+  <!-- ===================================================================== -->
+  <!-- PROFILE SELECTOR ("Quem está assistindo?" — Only after login/signup)  -->
+  <!-- ===================================================================== -->
+  <div id="profile-gate" class="profile-gate" role="dialog" aria-modal="true" aria-labelledby="profile-gate-title" hidden>
+    <div class="profile-gate-inner">
+      <div class="brand-lockup brand-lockup-lg">
+        <span class="brand-mark">CF</span>
+        <span class="brand-name">CINE<span class="brand-accent">FLUX</span></span>
+      </div>
+      <h1 id="profile-gate-title" class="profile-gate-heading">Quem está assistindo?</h1>
+      <p class="profile-gate-sub">Escolha um perfil ou clique em <strong>+ Adicionar Perfil</strong> para criar novos perfis na sua conta.</p>
+      <div id="profile-grid" class="profile-grid"></div>
+      <div class="profile-gate-actions">
+        <button id="btn-close-profile-gate" class="btn btn-ghost-sm" type="button">Voltar ao Catálogo</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- CREATE NEW PROFILE MODAL (+ Adicionar Perfil)                         -->
+  <!-- ===================================================================== -->
+  <div id="create-profile-modal" class="modal-backdrop confirm-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="create-profile-heading" hidden>
+    <div class="modal-shell modal-shell-confirm">
+      <button id="btn-close-create-profile" class="modal-close-btn" type="button" aria-label="Fechar">✕</button>
+      <form id="form-create-profile" class="confirm-body" novalidate>
+        <span class="eyebrow-tag">NOVO PERFIL NA CONTA</span>
+        <h2 id="create-profile-heading" class="confirm-heading">Criar Novo Perfil</h2>
+        <p class="confirm-sub">Cada perfil tem sua própria Minha Lista, histórico e permissão exclusiva nos filmes que postar.</p>
+
+        <div class="new-profile-preview-row">
+          <div id="new-profile-avatar-preview" class="profile-avatar-preview">N</div>
+          <div class="form-field" style="flex:1;">
+            <label for="new-profile-name">Nome do perfil</label>
+            <input id="new-profile-name" type="text" class="text-input" placeholder="Ex: Maria, João, Kids..." maxlength="18" required>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label>Cor do avatar</label>
+          <div id="new-profile-colors" class="avatar-color-picker"></div>
+        </div>
+
+        <label class="checkbox-row">
+          <input id="new-profile-kids" type="checkbox">
+          <span><strong>Perfil Kids</strong> — exibir apenas filmes e animações Livre / até 10 anos.</span>
+        </label>
+
+        <div id="new-profile-error" class="form-error" role="alert" hidden></div>
+
+        <div class="confirm-actions">
+          <button id="btn-cancel-create-profile" class="btn btn-glass btn-sm" type="button">Cancelar</button>
+          <button class="btn btn-primary btn-sm" type="submit">Criar Perfil</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- FLOATING GLASS NAVBAR                                                 -->
+  <!-- ===================================================================== -->
+  <header id="navbar" class="navbar">
+    <div class="navbar-left">
+      <button id="btn-mobile-menu" class="icon-btn mobile-only" aria-label="Abrir menu" type="button">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+      <a href="#inicio" class="brand-lockup" data-nav="inicio" aria-label="CINEFLUX Início">
+        <span class="brand-mark">CF</span>
+        <span class="brand-name">CINE<span class="brand-accent">FLUX</span></span>
+      </a>
+      <nav class="main-nav" aria-label="Navegação principal">
+        <button class="nav-link active" data-nav="inicio" type="button">Início</button>
+        <button class="nav-link" data-nav="shorts" type="button">Shorts</button>
+        <button class="nav-link" data-nav="filmes" type="button">Filmes</button>
+        <button class="nav-link" data-nav="series" type="button">Séries</button>
+        <button class="nav-link" data-nav="animes" type="button">Animes</button>
+        <button class="nav-link" data-nav="bombando" type="button">Rankings</button>
+        <button class="nav-link" data-nav="minha-lista" type="button">Minha Lista <span id="nav-list-count" class="nav-count" hidden>0</span></button>
+      </nav>
+    </div>
+
+    <div class="navbar-right">
+      <!-- Quick Search Trigger -->
+      <div class="search-trigger-wrap">
+        <button id="btn-open-search" class="search-pill" type="button" aria-label="Buscar títulos">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <span class="search-pill-text">Buscar filmes, séries...</span>
+          <kbd class="search-kbd">/</kbd>
+        </button>
+      </div>
+
+      <!-- Notifications -->
+      <div class="nav-dropdown-wrap">
+        <button id="btn-notifications" class="icon-btn" type="button" aria-label="Novidades">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span id="notif-dot" class="notif-dot"></span>
+        </button>
+        <div id="notifications-popover" class="popover notifications-popover" hidden>
+          <div class="popover-header">
+            <span>Novidades da Semana</span>
+            <button id="btn-mark-read" class="text-btn" type="button">Marcar como lidas</button>
+          </div>
+          <div id="notifications-list" class="notifications-list"></div>
+        </div>
+      </div>
+
+      <!-- 7-Day Free Trial / VIP Subscription Pill -->
+      <button id="btn-nav-billing" class="billing-nav-pill pill-trial" type="button" title="Teste grátis de 7 dias e planos">
+        <span id="nav-billing-text">🎁 7 dias grátis</span>
+      </button>
+
+      <!-- Add Movie / Series Studio Button -->
+      <button id="btn-nav-add-media" class="btn btn-glass btn-sm nav-add-btn" type="button" title="Adicionar Filme, Série ou Anime">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        <span>Adicionar</span>
+      </button>
+
+      <!-- Mobile App Connect QR Button -->
+      <button id="btn-open-mobile-app" class="icon-btn" type="button" aria-label="Abrir App no Celular (Sincronizado)" title="Abrir & Instalar App no Celular">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+      </button>
+
+      <!-- Settings / TMDB Live Catalog -->
+      <button id="btn-open-settings" class="icon-btn" type="button" aria-label="Configurações e API TMDB" title="Configurações e Catálogo TMDB">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+
+      <!-- Quick Sign In / Sign Up CTAs (Hidden once logged in) -->
+      <div id="nav-guest-auth" class="nav-guest-auth">
+        <button id="btn-nav-login" class="btn btn-glass btn-sm nav-login-cta" type="button">Entrar</button>
+        <button id="btn-nav-auth" class="btn btn-primary btn-sm nav-auth-cta" type="button">Criar Conta</button>
+      </div>
+
+      <!-- Active Profile Avatar (Shown once logged in) -->
+      <div id="nav-profile-wrap" class="nav-dropdown-wrap" hidden>
+        <button id="btn-profile-menu" class="profile-chip" type="button" aria-label="Menu do perfil">
+          <span id="nav-profile-avatar" class="profile-chip-avatar">U</span>
+          <span id="nav-profile-name" class="profile-chip-name">Perfil</span>
+          <svg class="chevron-sm" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div id="profile-popover" class="popover profile-popover" hidden>
+          <div class="popover-header">
+            <span>Perfis da Conta</span>
+            <span id="kids-badge-pill" class="badge-kids-sm" hidden>MODO KIDS</span>
+          </div>
+          <div id="profile-switcher-list" class="profile-switcher-list"></div>
+          <div class="popover-divider"></div>
+          <button id="btn-popover-add-profile" class="popover-action popover-action-highlight" type="button">+ Adicionar Novo Perfil</button>
+          <button id="btn-popover-account" class="popover-action" type="button">Minha Conta (E-mail / Telefone)</button>
+          <button id="btn-popover-studio" class="popover-action" type="button">+ Adicionar Filme / Série</button>
+          <button id="btn-popover-billing" class="popover-action" type="button">👑 Assinatura & 7 Dias Grátis</button>
+          <button id="btn-popover-referral" class="popover-action" type="button">🎁 Indique e Ganhe (+3 dias)</button>
+          <button id="btn-popover-tv" class="popover-action" type="button">📺 Conectar Smart TV / Telas</button>
+          <button id="btn-open-profile-gate" class="popover-action" type="button">Tela de Perfis</button>
+          <button id="btn-open-settings-2" class="popover-action" type="button">Preferências & API TMDB</button>
+          <button id="btn-popover-logout" class="popover-action popover-action-danger" type="button">Sair da Conta</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Mobile Drawer Navigation -->
+  <div id="mobile-drawer" class="mobile-drawer" hidden>
+    <div class="mobile-drawer-backdrop"></div>
+    <div class="mobile-drawer-panel">
+      <div class="mobile-drawer-head">
+        <span class="brand-lockup">
+          <span class="brand-mark">CF</span>
+          <span class="brand-name">CINE<span class="brand-accent">FLUX</span></span>
+        </span>
+        <button id="btn-close-mobile-menu" class="icon-btn" type="button" aria-label="Fechar menu">✕</button>
+      </div>
+      <div class="mobile-drawer-links">
+        <button class="mobile-nav-link active" data-nav="inicio" type="button">Início</button>
+        <button class="mobile-nav-link" data-nav="shorts" type="button">Shorts 9:16</button>
+        <button class="mobile-nav-link" data-nav="filmes" type="button">Filmes</button>
+        <button class="mobile-nav-link" data-nav="series" type="button">Séries</button>
+        <button class="mobile-nav-link" data-nav="animes" type="button">Animes</button>
+        <button class="mobile-nav-link" data-nav="bombando" type="button">Rankings</button>
+        <button class="mobile-nav-link" data-nav="minha-lista" type="button">Minha Lista</button>
+        <button class="mobile-nav-link" id="btn-mobile-add-media" type="button" style="color:#ff8e94;">+ Adicionar Filme / Série</button>
+        <button class="mobile-nav-link" id="btn-mobile-auth" type="button" style="color:#93c5fd;">👤 Criar Conta / Entrar (CPF)</button>
+        <button class="mobile-nav-link" id="btn-mobile-billing" type="button" style="color:#fde68a;">👑 Planos &amp; 7 Dias Grátis</button>
+        <a class="mobile-nav-link" href="/instalar" style="color:#86efac;">📲 Instalar App no Celular</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MAIN APPLICATION VIEWPORT                                             -->
+  <!-- ===================================================================== -->
+  <main id="app-main" class="app-main">
+    <!-- HOME VIEW -->
+    <div id="view-home" class="view-section">
+      <!-- Cinematic Full-Bleed Hero Showcase -->
+      <section id="hero-section" class="hero" aria-label="Destaques em cartaz">
+        <div id="hero-slides" class="hero-slides"></div>
+        <div class="hero-vignette-bottom"></div>
+        <div class="hero-vignette-left"></div>
+
+        <div class="hero-content-wrap">
+          <div id="hero-content" class="hero-content">
+            <!-- Populated dynamically -->
+          </div>
+          <div class="hero-controls-bar">
+            <div id="hero-indicators" class="hero-indicators"></div>
+            <div class="hero-nav-btns">
+              <button id="hero-prev" class="hero-circle-btn" type="button" aria-label="Destaque anterior">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>
+              </button>
+              <button id="hero-next" class="hero-circle-btn" type="button" aria-label="Próximo destaque">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- HBO Max-Style Studio & Universe Hubs Strip -->
+      <section class="hubs-section container-fluid" aria-label="Hubs de estúdios e universos">
+        <div id="hubs-grid" class="hubs-grid"></div>
+      </section>
+
+      <!-- Dynamic Netflix/Max/YouCine Content Carousels -->
+      <div id="home-rows" class="home-rows"></div>
+    </div>
+
+    <!-- #1 SHORTS / VERTICAL 9:16 TRAILER FEED VIEW -->
+    <div id="view-shorts" class="view-section view-shorts" hidden>
+      <div class="shorts-stage">
+        <div id="shorts-feed" class="shorts-feed"></div>
+        <div class="shorts-nav-arrows">
+          <button id="btn-short-prev" class="hero-circle-btn" type="button" aria-label="Anterior">↑</button>
+          <button id="btn-short-next" class="hero-circle-btn" type="button" aria-label="Próximo">↓</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- CATALOG / BROWSE / RANKINGS / ACTOR / HUB / MY LIST VIEW -->
+    <div id="view-browse" class="view-section view-browse" hidden>
+      <div class="browse-header container-fluid">
+        <div class="browse-title-block">
+          <span id="browse-eyebrow" class="eyebrow-tag">CATÁLOGO COMPLETO</span>
+          <h1 id="browse-title" class="browse-title">Filmes</h1>
+          <p id="browse-subtitle" class="browse-subtitle">Explore lançamentos em 4K UHD, dublados e legendados.</p>
+        </div>
+
+        <!-- #4 Ranking Category Sub-Tabs (Visible on Rankings view) -->
+        <div id="ranking-tabs" class="ranking-tabs" hidden>
+          <button class="chip-btn active" data-rank-tab="all" type="button">🔥 Top 10 Geral</button>
+          <button class="chip-btn" data-rank-tab="movie" type="button">🎬 Top Filmes</button>
+          <button class="chip-btn" data-rank-tab="series" type="button">📺 Top Séries</button>
+          <button class="chip-btn" data-rank-tab="anime" type="button">⚔️ Top Animes</button>
+          <button class="chip-btn" data-rank-tab="rated" type="button">⭐ Melhor Avaliados</button>
+        </div>
+
+        <div id="browse-filters" class="filter-bar">
+          <div class="filter-group">
+            <label for="filter-genre">Gênero</label>
+            <select id="filter-genre" class="filter-select"></select>
+          </div>
+          <div class="filter-group">
+            <label for="filter-country">País / Origem</label>
+            <select id="filter-country" class="filter-select"></select>
+          </div>
+          <div class="filter-group">
+            <label for="filter-year">Ano</label>
+            <select id="filter-year" class="filter-select"></select>
+          </div>
+          <div class="filter-group">
+            <label for="filter-audio">Áudio</label>
+            <select id="filter-audio" class="filter-select">
+              <option value="all">Todos os Áudios</option>
+              <option value="Dublado">Dublado PT-BR</option>
+              <option value="Legendado">Legendado</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label for="filter-quality">Qualidade</label>
+            <select id="filter-quality" class="filter-select">
+              <option value="all">Todas</option>
+              <option value="4K">4K UHD</option>
+              <option value="HD">Full HD 1080p</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label for="filter-sort">Ordenar por</label>
+            <select id="filter-sort" class="filter-select">
+              <option value="trending">Em Alta</option>
+              <option value="rating">Melhor Avaliados</option>
+              <option value="newest">Mais Recentes</option>
+              <option value="az">Ordem Alfabética (A–Z)</option>
+            </select>
+          </div>
+          <button id="btn-reset-filters" class="btn btn-ghost-sm" type="button">Limpar</button>
+        </div>
+      </div>
+
+      <div class="container-fluid">
+        <div id="browse-meta-bar" class="browse-meta-bar">
+          <span id="browse-count">0 títulos encontrados</span>
+          <button id="btn-browse-add-media" class="btn btn-glass btn-sm" type="button">+ Adicionar Novo Título</button>
+        </div>
+        <div id="browse-grid" class="poster-grid"></div>
+        <div id="browse-empty" class="empty-state" hidden>
+          <div class="empty-icon">🎬</div>
+          <h3 id="empty-title">Nenhum título encontrado</h3>
+          <p id="empty-desc">Tente ajustar os filtros ou explorar outra categoria.</p>
+          <button id="btn-empty-action" class="btn btn-primary" type="button">Voltar ao Início</button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- LIVE SEARCH OVERLAY                                                   -->
+  <!-- ===================================================================== -->
+  <div id="search-overlay" class="search-overlay" role="dialog" aria-modal="true" aria-label="Busca avançada" hidden>
+    <div class="search-overlay-inner">
+      <div class="search-input-bar">
+        <svg class="search-icon-lg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input id="search-input" type="search" placeholder="Digite um filme, série, anime, gênero ou ator..." autocomplete="off">
+        <button id="btn-clear-search" class="icon-btn" type="button" aria-label="Limpar busca" hidden>✕</button>
+        <button id="btn-close-search" class="btn btn-ghost-sm" type="button">ESC</button>
+      </div>
+
+      <div id="search-chips" class="search-chips"></div>
+      <div id="search-status" class="search-status"></div>
+      <div id="search-results" class="poster-grid poster-grid-compact"></div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- RICH TITLE DETAIL MODAL (Netflix + HBO Max Hybrid)                    -->
+  <!-- ===================================================================== -->
+  <div id="detail-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-title" hidden>
+    <div class="modal-shell">
+      <button id="btn-close-modal" class="modal-close-btn" type="button" aria-label="Fechar detalhes">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+      <div id="detail-modal-body" class="detail-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- AUTHENTICATION MODAL (Sign Up / Login via E-mail OR Phone Number)     -->
+  <!-- ===================================================================== -->
+  <div id="auth-modal" class="modal-backdrop auth-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="auth-modal-heading" hidden>
+    <div class="modal-shell modal-shell-auth">
+      <button id="btn-close-auth" class="modal-close-btn" type="button" aria-label="Fechar autenticação">✕</button>
+
+      <div class="auth-body">
+        <div class="auth-header">
+          <div class="brand-lockup">
+            <span class="brand-mark">CF</span>
+            <span class="brand-name">CINE<span class="brand-accent">FLUX</span></span>
+          </div>
+          <div class="auth-tabs" role="tablist">
+            <button class="auth-tab active" data-auth-tab="register" type="button" role="tab">Criar Conta</button>
+            <button class="auth-tab" data-auth-tab="login" type="button" role="tab">Entrar</button>
+          </div>
+        </div>
+
+        <div id="auth-gate-banner" class="auth-gate-banner" role="note" hidden>
+          <span class="auth-gate-ico">🔒</span>
+          <div>
+            <strong>Cadastre-se grátis para dar Play!</strong>
+            <p>Você pode explorar todo o catálogo à vontade, mas para assistir precisa criar sua conta com <strong>CPF</strong> e ganhar <strong>7 dias grátis</strong> (1 teste grátis por CPF).</p>
+          </div>
+        </div>
+
+        <!-- PANEL 1: REGISTER (E-mail or Phone + Mandatory CPF for 7-Day Free Trial) -->
+        <div id="auth-panel-register" class="auth-panel">
+          <h2 id="auth-modal-heading" class="auth-heading">Crie sua conta e ganhe 7 dias grátis</h2>
+          <p class="auth-sub">Cadastre-se com <strong>E-mail ou Telefone</strong> + <strong>CPF</strong>. <strong>7 dias gratuitos por CPF</strong>; após isso, assinatura mensal.</p>
+
+          <div class="method-switcher" role="group" aria-label="Método de cadastro">
+            <button class="method-btn active" data-reg-method="email" type="button">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+              Usar E-mail
+            </button>
+            <button class="method-btn" data-reg-method="phone" type="button">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+              Usar Telefone
+            </button>
+          </div>
+
+          <form id="form-register" class="auth-form" novalidate>
+            <div class="form-field">
+              <label for="reg-name">Nome completo</label>
+              <input id="reg-name" type="text" class="text-input" placeholder="Ex: Uriel Silva" autocomplete="name" required>
+            </div>
+
+            <div class="form-field">
+              <label for="reg-cpf">CPF * <span class="label-cpf-hint">· 🎁 7 dias grátis por CPF (uso único)</span></label>
+              <input id="reg-cpf" type="text" inputmode="numeric" class="text-input" placeholder="000.000.000-00" maxlength="14" autocomplete="off" required>
+              <span class="cpf-privacy-note">🔒 Seu CPF é validado com criptografia SHA-256 apenas para liberar seus 7 dias grátis (1 teste por CPF).</span>
+            </div>
+
+            <div id="reg-email-group" class="form-field">
+              <label for="reg-email">Endereço de E-mail</label>
+              <input id="reg-email" type="email" class="text-input" placeholder="seunome@email.com" autocomplete="email">
+            </div>
+
+            <div id="reg-phone-group" class="form-field" hidden>
+              <label for="reg-phone">Número de Telefone (WhatsApp / SMS)</label>
+              <div class="phone-input-row">
+                <select id="reg-ddi" class="filter-select ddi-select" aria-label="Código do país">
+                  <option value="+55" selected>BR +55</option>
+                  <option value="+351">PT +351</option>
+                  <option value="+1">US +1</option>
+                  <option value="+54">AR +54</option>
+                </select>
+                <input id="reg-phone" type="tel" class="text-input" placeholder="(11) 99999-9999" maxlength="15" autocomplete="tel-national">
+              </div>
+            </div>
+
+            <div class="form-field">
+              <label for="reg-password">Crie uma senha</label>
+              <div class="password-input-wrap">
+                <input id="reg-password" type="password" class="text-input" placeholder="Mínimo 6 caracteres" autocomplete="new-password" required>
+                <button id="reg-toggle-pass" class="pass-toggle-btn" type="button">Mostrar</button>
+              </div>
+              <div class="pass-strength-track">
+                <div id="pass-strength-bar" class="pass-strength-bar"></div>
+              </div>
+              <span id="pass-strength-label" class="pass-strength-label"></span>
+            </div>
+
+            <div class="form-field">
+              <label>Qualidade de reprodução (🎁 7 dias grátis por CPF · depois assinatura mensal)</label>
+              <div class="plan-picker">
+                <button class="plan-card" data-plan-choice="standard-hd" type="button">
+                  <div class="plan-card-top">
+                    <strong>Padrão HD</strong>
+                    <span class="tech-badge">1080p</span>
+                  </div>
+                  <span>Full HD · 2 telas · Dub/Leg</span>
+                </button>
+                <button class="plan-card active" data-plan-choice="premium-4k" type="button">
+                  <div class="plan-card-top">
+                    <strong>Premium 4K</strong>
+                    <span class="tech-badge tech-4k">4K UHD</span>
+                  </div>
+                  <span>Dolby Vision · 4 telas · VIP</span>
+                </button>
+              </div>
+            </div>
+
+            <label class="checkbox-row">
+              <input id="reg-terms" type="checkbox" checked>
+              <span>Concordo com os Termos de Uso e Política de Privacidade do CINEFLUX.</span>
+            </label>
+
+            <div id="reg-error" class="form-error" role="alert" hidden></div>
+
+            <button class="btn btn-primary auth-submit-btn" type="submit">Continuar e Verificar Conta</button>
+          </form>
+
+          <p class="auth-switch-hint">
+            Já possui uma conta? <button id="btn-switch-to-login" class="text-btn" type="button">Entrar agora</button>
+          </p>
+        </div>
+
+        <!-- PANEL 2: OTP 6-DIGIT VERIFICATION -->
+        <div id="auth-panel-otp" class="auth-panel" hidden>
+          <span class="eyebrow-tag">VERIFICAÇÃO DE SEGURANÇA</span>
+          <h2 class="auth-heading">Confirme seu código</h2>
+          <p class="auth-sub">Enviamos um código de 6 dígitos para <strong id="otp-destination">seu contato</strong>.</p>
+
+          <div class="otp-demo-banner">
+            <div>
+              <span class="otp-demo-label">Código de verificação (modo demonstração):</span>
+              <strong id="otp-demo-code" class="otp-demo-num">000000</strong>
+            </div>
+            <button id="btn-autofill-otp" class="btn btn-glass btn-sm" type="button">Preencher</button>
+          </div>
+
+          <div class="otp-grid" aria-label="Código de 6 dígitos">
+            <input id="otp-1" name="otp-1" class="otp-box" type="text" inputmode="numeric" maxlength="1" size="1" aria-label="Dígito 1">
+            <input id="otp-2" name="otp-2" class="otp-box" type="text" inputmode="numeric" maxlength="1" size="1" aria-label="Dígito 2">
+            <input id="otp-3" name="otp-3" class="otp-box" type="text" inputmode="numeric" maxlength="1" size="1" aria-label="Dígito 3">
+            <input id="otp-4" name="otp-4" class="otp-box" type="text" inputmode="numeric" maxlength="1" size="1" aria-label="Dígito 4">
+            <input id="otp-5" name="otp-5" class="otp-box" type="text" inputmode="numeric" maxlength="1" size="1" aria-label="Dígito 5">
+            <input id="otp-6" name="otp-6" class="otp-box" type="text" inputmode="numeric" maxlength="1" size="1" aria-label="Dígito 6">
+          </div>
+
+          <div id="otp-error" class="form-error" role="alert" hidden></div>
+
+          <button id="btn-confirm-otp" class="btn btn-primary auth-submit-btn" type="button">Confirmar e Ativar Conta</button>
+
+          <div class="otp-footer-links">
+            <button id="btn-back-from-otp" class="text-btn" type="button">← Alterar E-mail ou Telefone</button>
+            <button id="btn-resend-otp" class="text-btn" type="button">Reenviar código</button>
+          </div>
+        </div>
+
+        <!-- PANEL 3: LOGIN (E-mail or Phone) -->
+        <div id="auth-panel-login" class="auth-panel" hidden>
+          <h2 class="auth-heading">Bem-vindo de volta</h2>
+          <p class="auth-sub">Entre usando seu <strong>E-mail</strong> ou <strong>Número de Telefone</strong> cadastrado.</p>
+
+          <div class="method-switcher" role="group" aria-label="Método de login">
+            <button class="method-btn active" data-login-method="email" type="button">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+              Com E-mail
+            </button>
+            <button class="method-btn" data-login-method="phone" type="button">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+              Com Telefone
+            </button>
+          </div>
+
+          <form id="form-login" class="auth-form" novalidate>
+            <div id="login-email-group" class="form-field">
+              <label for="login-email">E-mail</label>
+              <input id="login-email" type="email" class="text-input" placeholder="seunome@email.com" autocomplete="email">
+            </div>
+
+            <div id="login-phone-group" class="form-field" hidden>
+              <label for="login-phone">Número de Telefone</label>
+              <div class="phone-input-row">
+                <select id="login-ddi" class="filter-select ddi-select" aria-label="Código do país">
+                  <option value="+55" selected>BR +55</option>
+                  <option value="+351">PT +351</option>
+                  <option value="+1">US +1</option>
+                  <option value="+54">AR +54</option>
+                </select>
+                <input id="login-phone" type="tel" class="text-input" placeholder="(11) 99999-9999" maxlength="15" autocomplete="tel-national">
+              </div>
+            </div>
+
+            <div class="form-field">
+              <label for="login-password">Senha</label>
+              <div class="password-input-wrap">
+                <input id="login-password" type="password" class="text-input" placeholder="Digite sua senha" autocomplete="current-password" required>
+                <button id="login-toggle-pass" class="pass-toggle-btn" type="button">Mostrar</button>
+              </div>
+            </div>
+
+            <div id="login-error" class="form-error" role="alert" hidden></div>
+
+            <button class="btn btn-primary auth-submit-btn" type="submit">Entrar no CINEFLUX</button>
+          </form>
+
+          <p class="auth-switch-hint">
+            Novo por aqui? <button id="btn-switch-to-register" class="text-btn" type="button">Criar conta e ganhar 7 dias grátis por CPF</button>
+          </p>
+        </div>
+
+        <!-- PANEL 4: LINK CPF FOR LEGACY ACCOUNTS -->
+        <div id="auth-panel-cpf" class="auth-panel" hidden>
+          <span class="eyebrow-tag">VALIDAÇÃO DE TESTE GRÁTIS</span>
+          <h2 class="auth-heading">Informe seu CPF para assistir</h2>
+          <p class="auth-sub">Para liberar o Play e seus <strong>7 dias gratuitos por CPF</strong>, confirme seu CPF abaixo (limite de 1 teste grátis por CPF).</p>
+
+          <form id="form-link-cpf" class="auth-form" novalidate>
+            <div class="form-field">
+              <label for="link-cpf-input">Seu CPF (apenas números)</label>
+              <input id="link-cpf-input" type="text" inputmode="numeric" class="text-input" placeholder="000.000.000-00" maxlength="14" autocomplete="off" required>
+              <span class="cpf-privacy-note">🔒 Protegido com criptografia SHA-256 · nunca exibido para outros usuários.</span>
+            </div>
+            <div id="link-cpf-error" class="form-error" role="alert" hidden></div>
+            <button id="btn-submit-link-cpf" class="btn btn-primary auth-submit-btn" type="submit">Confirmar CPF e Liberar Play</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- ACCOUNT MANAGEMENT MODAL ("Minha Conta")                              -->
+  <!-- ===================================================================== -->
+  <div id="account-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Minha Conta" hidden>
+    <div class="modal-shell modal-shell-sm">
+      <button id="btn-close-account" class="modal-close-btn" type="button" aria-label="Fechar Minha Conta">✕</button>
+      <div id="account-modal-body" class="settings-body"></div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- CINEFLUX STUDIO MODAL (Add / Edit / Manage Movies, Series & Animes)   -->
+  <!-- ===================================================================== -->
+  <div id="studio-modal" class="modal-backdrop studio-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="studio-form-heading" hidden>
+    <div class="modal-shell modal-shell-studio">
+      <button id="btn-close-studio" class="modal-close-btn" type="button" aria-label="Fechar Estúdio">✕</button>
+
+      <div class="studio-body">
+        <div class="studio-header">
+          <div>
+            <span class="eyebrow-tag">ESTÚDIO CINEFLUX · CATÁLOGO</span>
+            <h2 id="studio-form-heading" class="studio-heading">Adicionar Filme, Série ou Anime</h2>
+          </div>
+          <div class="auth-tabs" role="tablist">
+            <button class="auth-tab active" data-studio-tab="create" type="button" role="tab">+ Novo Título</button>
+            <button class="auth-tab" data-studio-tab="manage" type="button" role="tab">Meus Títulos <span id="studio-custom-count" class="nav-count" hidden>0</span></button>
+            <button class="auth-tab" data-studio-tab="reports" type="button" role="tab">⚠ Relatos <span id="studio-reports-count" class="nav-count" hidden>0</span></button>
+          </div>
+        </div>
+
+        <!-- TAB 1: CREATE / EDIT MEDIA -->
+        <div id="studio-panel-create" class="studio-layout">
+          <form id="form-add-media" class="studio-form" novalidate>
+            <div class="studio-anon-banner" role="note">
+              <span class="anon-shield-ico" aria-hidden="true">🕶️</span>
+              <div>
+                <strong>Publicação 100% Anônima &amp; Privada</strong>
+                <p>Seu nome, perfil, e-mail, telefone e IP nunca são salvos, enviados ao servidor nem exibidos. Ninguém consegue saber quem publicou.</p>
+              </div>
+            </div>
+
+            <!-- Type Switcher -->
+            <div class="studio-type-switcher" role="group" aria-label="Tipo de conteúdo">
+              <button class="method-btn active" data-media-type="movie" type="button">🎬 Filme</button>
+              <button class="method-btn" data-media-type="series" type="button">📺 Série</button>
+              <button class="method-btn" data-media-type="anime" type="button">⚔️ Anime</button>
+            </div>
+
+            <!-- Title & Basic Metadata (with Instant IMDb Rating & PT-BR Synopsis Auto-Fill) -->
+            <div class="form-field studio-title-field-wrap">
+              <label for="media-title">Nome do Título * <span class="label-imdb-hint">· busca nota IMDb e sinopse automaticamente</span></label>
+              <div class="studio-title-input-row">
+                <input id="media-title" type="text" class="text-input" autocomplete="off" placeholder="Ex: Interestelar, Breaking Bad, Cidade de Deus, Solo Leveling..." required>
+                <button id="btn-imdb-lookup" class="btn btn-glass btn-sm studio-imdb-btn" type="button" title="Buscar nota IMDb e sinopse agora">🔍 IMDb</button>
+              </div>
+              <div id="studio-imdb-bar" class="studio-imdb-bar" hidden></div>
+              <div id="studio-imdb-dropdown" class="studio-imdb-dropdown" role="listbox" aria-label="Sugestões do IMDb" hidden></div>
+            </div>
+
+            <div class="studio-grid-4">
+              <div class="form-field">
+                <label for="media-year">Ano</label>
+                <input id="media-year" type="number" class="text-input" value="2026" min="1920" max="2035">
+              </div>
+              <div class="form-field">
+                <label for="media-score">Nota IMDb (0–10)</label>
+                <input id="media-score" type="number" class="text-input" value="9.0" min="1" max="10" step="0.1">
+              </div>
+              <div class="form-field">
+                <label for="media-rating">Classificação</label>
+                <select id="media-rating" class="filter-select">
+                  <option value="L">L (Livre)</option>
+                  <option value="10">10 anos</option>
+                  <option value="12">12 anos</option>
+                  <option value="14" selected>14 anos</option>
+                  <option value="16">16 anos</option>
+                  <option value="18">18 anos</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label for="media-quality">Qualidade</label>
+                <select id="media-quality" class="filter-select">
+                  <option value="4K" selected>4K UHD</option>
+                  <option value="HD">Full HD</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="studio-grid-2">
+              <div class="form-field">
+                <label for="media-duration">Duração ou Temporadas</label>
+                <input id="media-duration" type="text" class="text-input" value="2h 05min" placeholder="Ex: 2h 15min ou 1 Temporada">
+              </div>
+              <div class="form-field">
+                <label for="media-country">País / Origem</label>
+                <select id="media-country" class="filter-select">
+                  <option value="Brasil" selected>Brasil</option>
+                  <option value="EUA">EUA</option>
+                  <option value="Japão">Japão</option>
+                  <option value="Coreia do Sul">Coreia do Sul</option>
+                  <option value="Reino Unido">Reino Unido</option>
+                  <option value="Europa">Europa</option>
+                  <option value="Internacional">Internacional</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="studio-grid-2">
+              <div class="form-field">
+                <label for="media-director">Direção / Estúdio</label>
+                <input id="media-director" type="text" class="text-input" placeholder="Ex: Christopher Nolan / MAPPA">
+              </div>
+              <div class="form-field">
+                <label for="media-cast">Elenco (separado por vírgula)</label>
+                <input id="media-cast" type="text" class="text-input" placeholder="Ex: Wagner Moura, Zendaya">
+              </div>
+            </div>
+
+            <!-- Genres -->
+            <div class="form-field">
+              <label>Gêneros (escolha até 4)</label>
+              <div id="studio-genre-chips" class="studio-chips"></div>
+            </div>
+
+            <!-- Hubs -->
+            <div class="form-field">
+              <label>Coleções / Hubs</label>
+              <div id="studio-hub-chips" class="studio-chips"></div>
+            </div>
+
+            <!-- Poster & Backdrop Media Inputs -->
+            <div class="studio-media-box">
+              <div class="studio-grid-2">
+                <div class="form-field">
+                  <label for="media-poster-url">Capa / Pôster Vertical (URL ou Enviar do PC)</label>
+                  <input id="media-poster-url" type="url" class="text-input" placeholder="https://... (opcional)">
+                  <label class="file-upload-pill">
+                    <span>📁 Escolher imagem do PC</span>
+                    <input id="media-poster-file" type="file" accept="image/*" hidden>
+                  </label>
+                </div>
+                <div class="form-field">
+                  <label for="media-backdrop-url">Banner Widescreen (URL ou Enviar do PC)</label>
+                  <input id="media-backdrop-url" type="url" class="text-input" placeholder="https://... (usa a capa se vazio)">
+                  <label class="file-upload-pill">
+                    <span>🖼️ Escolher banner do PC</span>
+                    <input id="media-backdrop-file" type="file" accept="image/*" hidden>
+                  </label>
+                </div>
+              </div>
+
+              <div class="form-field" style="margin-top:10px;">
+                <label>Ou clique em uma arte pronta do CINEFLUX:</label>
+                <div id="studio-preset-covers" class="preset-covers-strip"></div>
+              </div>
+            </div>
+
+            <!-- Video Source (Backblaze B2 Private Cloud / MP4 Upload / Direct Link / HLS / YouTube) -->
+            <div class="studio-media-box">
+              <div class="form-field">
+                <label for="media-video-url">Link do Filme / Série (Nuvem Privada Backblaze B2, MP4 direto, .m3u8 HLS ou YouTube)</label>
+                <input id="media-video-url" type="text" class="text-input" placeholder="Clique em 'Escolher Vídeo na Nuvem' abaixo, envie um MP4 ou cole b2://arquivo.mp4">
+              </div>
+              <div class="studio-video-upload-controls">
+                <button id="btn-pick-cloud-video" class="btn btn-glass btn-sm studio-cloud-btn" type="button">☁️ Escolher Vídeo na Nuvem (Backblaze B2)</button>
+                <label class="file-upload-pill">
+                  <span>🎥 Enviar vídeo do PC/Celular para a Nuvem</span>
+                  <input id="media-video-file" type="file" accept="video/*,.mkv,.avi,.mov,.flv,.wmv,.ts,.webm,.mp4,.m4v" hidden>
+                </label>
+                <select id="media-mp4-preset" class="filter-select studio-preset-select" title="Modo de envio do vídeo">
+                  <option value="direct" selected>⚡ Envio Direto (Já é MP4 — Instantâneo!)</option>
+                  <option value="720p">🎬 Converter p/ MP4 Leve 720p</option>
+                  <option value="480p">📱 Converter p/ MP4 Ultra Leve 480p</option>
+                  <option value="1080p">📺 Converter p/ MP4 HD 1080p</option>
+                </select>
+              </div>
+              <div id="studio-cloud-picker" class="studio-cloud-picker" hidden></div>
+              <div id="studio-transcode-box" class="studio-transcode-box" hidden>
+                <div class="studio-transcode-head">
+                  <span id="studio-transcode-label">Enviando vídeo...</span>
+                  <strong id="studio-transcode-pct">0%</strong>
+                </div>
+                <div class="studio-transcode-bar">
+                  <div id="studio-transcode-fill" class="studio-transcode-fill" style="width:0%"></div>
+                </div>
+              </div>
+              <span id="media-video-file-hint" class="video-file-hint"></span>
+              <div id="studio-video-server-info" class="studio-server-info-strip"></div>
+            </div>
+
+            <!-- Synopsis -->
+            <div class="form-field">
+              <label for="media-synopsis">Sinopse</label>
+              <textarea id="media-synopsis" class="text-area" rows="3" placeholder="Conte a história do filme ou série..."></textarea>
+            </div>
+
+            <!-- Series / Anime Episodes Builder -->
+            <div id="studio-episodes-block" class="studio-media-box" hidden>
+              <div class="studio-ep-header">
+                <strong>Episódios da Temporada 1</strong>
+                <button id="btn-add-ep-row" class="btn btn-glass btn-sm" type="button">+ Adicionar Episódio</button>
+              </div>
+              <div id="studio-episodes-list" class="studio-episodes-list"></div>
+            </div>
+
+            <!-- Options checkboxes -->
+            <div class="studio-flags-row">
+              <label class="checkbox-row"><input id="media-audio-dub" type="checkbox" checked><span>Dublado PT-BR</span></label>
+              <label class="checkbox-row"><input id="media-audio-leg" type="checkbox" checked><span>Legendado</span></label>
+              <label class="checkbox-row"><input id="media-flag-new" type="checkbox" checked><span>Selo NOVO</span></label>
+              <label class="checkbox-row"><input id="media-flag-hero" type="checkbox"><span>Destacar no Banner Principal</span></label>
+            </div>
+
+            <!-- Mandatory Copyright & Uploader Liability Agreement -->
+            <div id="studio-legal-box" class="studio-legal-box">
+              <div class="studio-legal-title">⚖️ Termo de Responsabilidade e Direitos Autorais (Obrigatório)</div>
+              <label class="checkbox-row studio-legal-check">
+                <input id="media-legal-terms" type="checkbox" required>
+                <span>
+                  Declaro que sou o <strong>único e integral responsável</strong> pelo conteúdo enviado (filme, série, anime, links, imagens ou arquivos) e possuo autorização para sua publicação. Assumo exclusiva responsabilidade civil e criminal por quaisquer reclamações, notificações ou processos relacionados a <strong>direitos autorais ou propriedade intelectual</strong>, <strong>isentando totalmente a plataforma CINEFLUX e seus administradores</strong> de qualquer responsabilidade sobre este envio.
+                </span>
+              </label>
+            </div>
+
+            <div id="studio-form-error" class="form-error" role="alert" hidden></div>
+
+            <div class="studio-submit-row">
+              <button id="btn-cancel-edit-media" class="btn btn-ghost-sm" type="button" hidden>Cancelar Edição</button>
+              <button id="btn-submit-media" class="btn btn-primary" type="submit">Publicar na Plataforma</button>
+            </div>
+          </form>
+
+          <!-- Sticky Live Card Preview Sidebar -->
+          <aside class="studio-preview-col">
+            <span class="preview-caption">PRÉVIA NO CATÁLOGO</span>
+            <div id="studio-live-preview" class="studio-live-preview"></div>
+            <p class="preview-tip">O título aparece instantaneamente na tela inicial, busca e categorias, salvo no seu navegador.</p>
+          </aside>
+        </div>
+
+        <!-- TAB 2: MANAGE MY ADDED TITLES -->
+        <div id="studio-panel-manage" class="studio-manage-panel" hidden>
+          <div id="studio-manage-list" class="studio-manage-list"></div>
+          <div class="studio-backup-bar">
+            <button id="btn-export-catalog" class="btn btn-glass btn-sm" type="button">⬇ Exportar Catálogo (.JSON)</button>
+            <label class="btn btn-ghost-sm" style="cursor:pointer;">
+              ⬆ Importar Catálogo (.JSON)
+              <input id="input-import-catalog" type="file" accept=".json,application/json" hidden>
+            </label>
+          </div>
+        </div>
+
+        <!-- TAB 3: REPORTED ISSUES QUEUE (#7) -->
+        <div id="studio-panel-reports" class="studio-manage-panel" hidden>
+          <div id="studio-reports-list" class="studio-manage-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- CONFIRM DELETE MOVIE MODAL (Author-Only Protection)                   -->
+  <!-- ===================================================================== -->
+  <div id="confirm-delete-modal" class="modal-backdrop confirm-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="confirm-delete-heading" hidden>
+    <div class="modal-shell modal-shell-confirm">
+      <button id="btn-close-confirm-delete" class="modal-close-btn" type="button" aria-label="Cancelar exclusão">✕</button>
+      <div class="confirm-body">
+        <span class="eyebrow-tag" style="color:#fca5a5;">EXCLUIR PUBLICAÇÃO · CHAVE ANÔNIMA</span>
+        <h2 id="confirm-delete-heading" class="confirm-heading">Apagar este filme da plataforma?</h2>
+        <p class="confirm-sub">Esta ação remove o título do catálogo para todos os perfis e não pode ser desfeita.</p>
+
+        <div class="confirm-preview-card">
+          <img id="confirm-delete-thumb" class="confirm-thumb" src="" alt="">
+          <div>
+            <strong id="confirm-delete-title" class="confirm-movie-title"></strong>
+            <p id="confirm-delete-meta" class="confirm-movie-meta"></p>
+          </div>
+        </div>
+
+        <div class="confirm-actions">
+          <button id="btn-cancel-delete" class="btn btn-glass btn-sm" type="button">Cancelar</button>
+          <button id="btn-confirm-delete" class="btn btn-primary btn-sm" type="button">🗑 Sim, Apagar Filme</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- BILLING & 7-DAY FREE TRIAL CHECKOUT MODAL (PIX, Cartão, Boleto)       -->
+  <!-- ===================================================================== -->
+  <div id="billing-modal" class="modal-backdrop billing-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="billing-heading" hidden>
+    <div class="modal-shell modal-shell-billing">
+      <button id="btn-close-billing" class="modal-close-btn" type="button" aria-label="Fechar pagamento">✕</button>
+
+      <div class="billing-body">
+        <div id="billing-status-banner" class="billing-banner banner-trial"></div>
+
+        <!-- STEP 1: PLANS + PAYMENT METHODS -->
+        <div id="billing-step-checkout">
+          <div class="billing-head-row">
+            <div>
+              <h2 id="billing-heading" class="billing-heading">Assinatura Mensal CINEFLUX</h2>
+              <p id="billing-subheading" class="billing-sub">7 dias grátis por CPF no cadastro · após o período gratuito, continue com a assinatura mensal.</p>
+            </div>
+            <div id="billing-cycle-switcher" class="auth-tabs" role="group" aria-label="Ciclo de cobrança" hidden>
+              <button class="auth-tab active" data-billing-cycle="monthly" type="button">Mensal</button>
+              <button class="auth-tab" data-billing-cycle="annual" type="button">Anual -20%</button>
+            </div>
+          </div>
+
+          <div id="billing-plans-grid" class="billing-plans-grid"></div>
+          <div id="billing-price-pending-box" class="billing-price-pending-box" hidden></div>
+
+          <!-- Payment Method Switcher -->
+          <div id="billing-pay-section" class="billing-pay-section">
+            <div class="billing-section-label">FORMA DE PAGAMENTO</div>
+            <div class="billing-method-tabs" role="tablist">
+              <button class="method-btn active" data-pay-method="pix" type="button">⚡ PIX Instantâneo</button>
+              <button class="method-btn" data-pay-method="card" type="button">💳 Cartão de Crédito</button>
+              <button class="method-btn" data-pay-method="boleto" type="button">🧾 Boleto Bancário</button>
+            </div>
+
+            <!-- METHOD 1: PIX -->
+            <div id="pay-panel-pix" class="pay-panel">
+              <div class="pix-grid">
+                <div class="pix-qr-box">
+                  <canvas id="pix-qr-canvas" width="174" height="174"></canvas>
+                  <span id="pix-timer-label" class="pix-timer">Expira em 15:00</span>
+                </div>
+                <div class="pix-info-col">
+                  <div class="pix-amount-badge" id="pix-amount-label">R$ 39,90 · Premium VIP</div>
+                  <p id="pix-recipient-label" class="pix-recipient">Recebedor: CINEFLUX STREAMING</p>
+                  <p class="pix-steps">Abra o app do seu banco, escolha <strong>PIX Copia e Cola</strong> ou escaneie o QR Code ao lado. A liberação é imediata.</p>
+                  <div class="pix-copy-row">
+                    <input id="pix-copy-code" type="text" class="text-input" readonly aria-label="Código PIX Copia e Cola">
+                    <button id="btn-copy-pix" class="btn btn-glass btn-sm" type="button">📋 Copiar</button>
+                  </div>
+                  <button id="btn-confirm-pix" class="btn btn-primary billing-confirm-btn" type="button">✓ Já fiz o PIX — Liberar Acesso</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- METHOD 2: CREDIT CARD -->
+            <div id="pay-panel-card" class="pay-panel" hidden>
+              <div class="card-checkout-grid">
+                <div class="virtual-card">
+                  <div class="virtual-card-top">
+                    <span class="virtual-card-chip"></span>
+                    <span id="card-preview-brand" class="virtual-card-brand">CARTÃO</span>
+                  </div>
+                  <div id="card-preview-number" class="virtual-card-number">•••• •••• •••• ••••</div>
+                  <div class="virtual-card-bottom">
+                    <div>
+                      <span class="vc-label">TITULAR</span>
+                      <strong id="card-preview-holder">SEU NOME AQUI</strong>
+                    </div>
+                    <div>
+                      <span class="vc-label">VALIDADE</span>
+                      <strong id="card-preview-exp">MM/AA</strong>
+                    </div>
+                  </div>
+                </div>
+
+                <form id="form-pay-card" class="card-pay-form" novalidate>
+                  <div class="form-field">
+                    <label for="pay-card-number">Número do Cartão</label>
+                    <input id="pay-card-number" type="text" inputmode="numeric" class="text-input" placeholder="0000 0000 0000 0000" maxlength="19">
+                  </div>
+                  <div class="form-field">
+                    <label for="pay-card-holder">Nome impresso no cartão</label>
+                    <input id="pay-card-holder" type="text" class="text-input" placeholder="EX: URIEL SILVA">
+                  </div>
+                  <div class="card-mini-grid">
+                    <div class="form-field">
+                      <label for="pay-card-exp">Validade</label>
+                      <input id="pay-card-exp" type="text" inputmode="numeric" class="text-input" placeholder="MM/AA" maxlength="5">
+                    </div>
+                    <div class="form-field">
+                      <label for="pay-card-cvv">CVV</label>
+                      <input id="pay-card-cvv" type="password" inputmode="numeric" class="text-input" placeholder="123" maxlength="4">
+                    </div>
+                    <div class="form-field">
+                      <label for="pay-card-cpf">CPF do titular</label>
+                      <input id="pay-card-cpf" type="text" inputmode="numeric" class="text-input" placeholder="000.000.000-00" maxlength="14">
+                    </div>
+                  </div>
+                  <div id="pay-card-error" class="form-error" role="alert" hidden></div>
+                  <button id="btn-submit-card" class="btn btn-primary billing-confirm-btn" type="submit">Pagar com Cartão</button>
+                </form>
+              </div>
+            </div>
+
+            <!-- METHOD 3: BOLETO -->
+            <div id="pay-panel-boleto" class="pay-panel" hidden>
+              <div class="boleto-box">
+                <div class="studio-grid-2">
+                  <div class="form-field">
+                    <label for="pay-boleto-name">Nome completo do pagador</label>
+                    <input id="pay-boleto-name" type="text" class="text-input" placeholder="Ex: Uriel Silva">
+                  </div>
+                  <div class="form-field">
+                    <label for="pay-boleto-cpf">CPF</label>
+                    <input id="pay-boleto-cpf" type="text" inputmode="numeric" class="text-input" placeholder="000.000.000-00" maxlength="14">
+                  </div>
+                </div>
+                <div class="boleto-meta-strip">
+                  <span>Valor: <strong id="boleto-amount-label">R$ 39,90</strong></span>
+                  <span>Vencimento: <strong id="boleto-due-date">--/--/----</strong></span>
+                </div>
+                <div class="pix-copy-row">
+                  <input id="boleto-barcode-line" type="text" class="text-input" readonly aria-label="Linha digitável do boleto">
+                  <button id="btn-copy-boleto" class="btn btn-glass btn-sm" type="button">📋 Copiar</button>
+                </div>
+                <div id="pay-boleto-error" class="form-error" role="alert" hidden></div>
+                <button id="btn-confirm-boleto" class="btn btn-primary billing-confirm-btn" type="button">Confirmar Pagamento do Boleto</button>
+              </div>
+            </div>
+          </div>
+          <div class="billing-referral-strip">
+            <span>Quer mais tempo grátis? Convide amigos e ganhe <strong>+3 dias grátis</strong> por indicação!</span>
+            <button id="btn-billing-open-referral" class="btn btn-glass btn-sm" type="button">🎁 Indique e Ganhe</button>
+          </div>
+        </div>
+
+        <!-- STEP 2: PAYMENT CONFIRMED -->
+        <div id="billing-step-success" class="billing-success-panel" hidden>
+          <div class="success-orb">✓</div>
+          <span class="eyebrow-tag" style="color:#86efac;">PAGAMENTO APROVADO</span>
+          <h2 class="billing-heading" style="margin-top:6px;">Assinatura Ativada com Sucesso!</h2>
+          <strong id="billing-success-plan" class="billing-success-plan">Premium VIP</strong>
+          <p id="billing-success-details" class="billing-sub"></p>
+          <button id="btn-billing-start-watching" class="btn btn-white" type="button" style="margin-top:18px;">▶ Começar a Assistir em 4K</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- #5 PARENTAL CONTROL 4-DIGIT PIN MODAL                                 -->
+  <!-- ===================================================================== -->
+  <div id="pin-modal" class="modal-backdrop confirm-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="pin-modal-heading" hidden>
+    <div class="modal-shell modal-shell-confirm">
+      <button id="btn-close-pin" class="modal-close-btn" type="button" aria-label="Fechar PIN">✕</button>
+      <div class="confirm-body">
+        <span class="eyebrow-tag">🔒 CONTROLE PARENTAL</span>
+        <h2 id="pin-modal-heading" class="confirm-heading">Digite seu PIN de 4 dígitos</h2>
+        <p id="pin-modal-sub" class="confirm-sub">Insira o PIN configurado para liberar este conteúdo.</p>
+        <div class="pin-grid">
+          <input id="pin-d-1" name="pin-1" class="otp-box pin-digit-box" type="password" inputmode="numeric" maxlength="1" size="1" aria-label="PIN dígito 1">
+          <input id="pin-d-2" name="pin-2" class="otp-box pin-digit-box" type="password" inputmode="numeric" maxlength="1" size="1" aria-label="PIN dígito 2">
+          <input id="pin-d-3" name="pin-3" class="otp-box pin-digit-box" type="password" inputmode="numeric" maxlength="1" size="1" aria-label="PIN dígito 3">
+          <input id="pin-d-4" name="pin-4" class="otp-box pin-digit-box" type="password" inputmode="numeric" maxlength="1" size="1" aria-label="PIN dígito 4">
+        </div>
+        <div id="pin-modal-error" class="form-error" role="alert" hidden></div>
+        <div class="confirm-actions">
+          <button id="btn-cancel-pin" class="btn btn-glass btn-sm" type="button">Cancelar</button>
+          <button id="btn-pin-confirm" class="btn btn-primary btn-sm" type="button">Desbloquear</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- #6 REFERRAL MODAL ("INDIQUE E GANHE +3 DIAS GRÁTIS")                  -->
+  <!-- ===================================================================== -->
+  <div id="referral-modal" class="modal-backdrop confirm-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="referral-heading" hidden>
+    <div class="modal-shell modal-shell-sm">
+      <button id="btn-close-referral" class="modal-close-btn" type="button" aria-label="Fechar">✕</button>
+      <div class="settings-body">
+        <span class="eyebrow-tag">🎁 PROGRAMA DE INDICAÇÃO</span>
+        <h2 id="referral-heading">Indique Amigos e Ganhe Dias Grátis</h2>
+        <p class="settings-hint">Cada amigo que entrar pelo seu link ganha <strong>7 dias grátis</strong> — e você ganha automaticamente <strong>+3 dias grátis extras</strong> na sua conta!</p>
+
+        <div class="referral-stats-grid">
+          <div class="ref-stat-card">
+            <span>Seu Código</span>
+            <strong id="referral-code-display">CINE-VIP26</strong>
+          </div>
+          <div class="ref-stat-card">
+            <span>Amigos Indicados</span>
+            <strong id="referral-invited-count">0</strong>
+          </div>
+          <div class="ref-stat-card">
+            <span>Dias Ganhos</span>
+            <strong id="referral-bonus-days" style="color:#86efac;">+0 dias</strong>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label for="referral-link-input">Seu Link de Convite Exclusivo</label>
+          <div class="pix-copy-row">
+            <input id="referral-link-input" type="text" class="text-input" readonly>
+            <button id="btn-copy-referral" class="btn btn-glass btn-sm" type="button">📋 Copiar</button>
+          </div>
+        </div>
+
+        <div class="tmdb-actions-row">
+          <button id="btn-whatsapp-referral" class="btn btn-primary btn-sm" type="button">Compartilhar no WhatsApp</button>
+          <button id="btn-sim-referral" class="btn btn-glass btn-sm" type="button">🎁 Simular Amigo Cadastrado (+3 dias)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- #7 REPORT ISSUE MODAL (Broken Link / Audio / Subtitles)               -->
+  <!-- ===================================================================== -->
+  <div id="report-modal" class="modal-backdrop confirm-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="report-heading" hidden>
+    <div class="modal-shell modal-shell-confirm">
+      <button id="btn-close-report" class="modal-close-btn" type="button" aria-label="Fechar relato">✕</button>
+      <form id="form-report-issue" class="confirm-body">
+        <span class="eyebrow-tag" style="color:#fde68a;">⚠ REPORTAR PROBLEMA</span>
+        <h2 id="report-heading" class="confirm-heading">Algo errado com <span id="report-movie-name">este título</span>?</h2>
+        <div class="form-field">
+          <label for="report-reason">Tipo de problema</label>
+          <select id="report-reason" class="filter-select">
+            <option value="Link quebrado / Vídeo não abre">Link quebrado / Vídeo não abre</option>
+            <option value="Áudio fora de sincronia">Áudio fora de sincronia</option>
+            <option value="Legenda incorreta ou ausente">Legenda incorreta ou ausente</option>
+            <option value="Qualidade de vídeo baixa">Qualidade de vídeo baixa</option>
+            <option value="Outro problema">Outro problema</option>
+          </select>
+        </div>
+        <div class="form-field">
+          <label for="report-details">Detalhes (opcional)</label>
+          <textarea id="report-details" class="text-area" rows="2" placeholder="Ex: Episódio 2 travou aos 14 minutos..."></textarea>
+        </div>
+        <div class="confirm-actions">
+          <button class="btn btn-primary btn-sm" type="submit">Enviar Relato ao Estúdio</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- #8 SMART TV QR PAIRING & CONNECTED DEVICES MODAL                      -->
+  <!-- ===================================================================== -->
+  <div id="tv-devices-modal" class="modal-backdrop confirm-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="tv-heading" hidden>
+    <div class="modal-shell modal-shell-sm">
+      <button id="btn-close-tv" class="modal-close-btn" type="button" aria-label="Fechar">✕</button>
+      <div class="settings-body">
+        <span class="eyebrow-tag">📺 SMART TV & APARELHOS</span>
+        <h2 id="tv-heading">Conectar Smart TV & Dispositivos</h2>
+
+        <div class="settings-card">
+          <div class="settings-card-head">
+            <h3>Parear Smart TV via QR Code</h3>
+            <span id="tv-limit-badge" class="status-pill status-live">1 de 4 telas</span>
+          </div>
+          <div class="tv-pair-grid">
+            <div class="pix-qr-box">
+              <canvas id="tv-qr-canvas" width="146" height="146"></canvas>
+              <strong id="tv-pair-code" class="tv-code-pill">TV-84K-921</strong>
+            </div>
+            <div class="pix-info-col">
+              <p class="settings-hint">Abra o app <strong>CINEFLUX na sua Smart TV</strong> e escaneie o QR Code ao lado ou digite o código exibido na TV:</p>
+              <div class="pix-copy-row">
+                <input id="tv-input-code" type="text" class="text-input" placeholder="Código da TV (ex: AB12CD)" maxlength="10">
+                <button id="btn-pair-tv" class="btn btn-primary btn-sm" type="button">Conectar TV</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-card">
+          <h3>Dispositivos Conectados</h3>
+          <div id="tv-devices-list" class="tv-devices-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- SETTINGS & OPTIONAL LIVE TMDB API MODAL                               -->
+  <!-- ===================================================================== -->
+  <div id="settings-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
+    <div class="modal-shell modal-shell-sm">
+      <button id="btn-close-settings" class="modal-close-btn" type="button" aria-label="Fechar configurações">✕</button>
+      <div class="settings-body">
+        <span class="eyebrow-tag">PREFERÊNCIAS & INTEGRAÇÃO</span>
+        <h2 id="settings-title">Configurações do CineFlux</h2>
+
+        <div class="settings-card">
+          <h3>Reprodução & Idioma (YouCine Style)</h3>
+          <div class="settings-row">
+            <div>
+              <strong>Áudio Padrão</strong>
+              <p>Idioma preferido ao iniciar filmes e séries.</p>
+            </div>
+            <select id="pref-audio" class="filter-select">
+              <option value="pt-BR">Português (Dublado)</option>
+              <option value="en-US">Inglês (Original)</option>
+              <option value="es-ES">Espanhol</option>
+            </select>
+          </div>
+          <div class="settings-row">
+            <div>
+              <strong>Legendas Automáticas</strong>
+              <p>Exibir legendas sincronizadas no player.</p>
+            </div>
+            <select id="pref-subtitle" class="filter-select">
+              <option value="pt-BR">Português (Brasil)</option>
+              <option value="en-US">Inglês</option>
+              <option value="off">Desativadas</option>
+            </select>
+          </div>
+          <div class="settings-row">
+            <div>
+              <strong>Qualidade Preferida</strong>
+              <p>Resolução padrão do stream.</p>
+            </div>
+            <select id="pref-quality" class="filter-select">
+              <option value="4K">Auto 4K UHD (2160p)</option>
+              <option value="1080p">Full HD (1080p)</option>
+              <option value="720p">HD (720p)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="settings-card">
+          <div class="settings-card-head">
+            <h3>🔒 Controle Parental (PIN de 4 Dígitos)</h3>
+            <span id="settings-parental-badge" class="status-pill status-local">Desativado</span>
+          </div>
+          <label class="checkbox-row">
+            <input id="set-parental-enabled" type="checkbox">
+            <span><strong>Ativar Controle Parental</strong> — exigir PIN para títulos acima da classificação escolhida.</span>
+          </label>
+          <div class="studio-grid-2">
+            <div class="form-field">
+              <label for="set-parental-pin">PIN de 4 dígitos</label>
+              <input id="set-parental-pin" type="password" inputmode="numeric" maxlength="4" class="text-input" value="1234" placeholder="1234">
+            </div>
+            <div class="form-field">
+              <label for="set-parental-age">Liberar livremente até</label>
+              <select id="set-parental-age" class="filter-select">
+                <option value="L">Somente Livre (L)</option>
+                <option value="10">Até 10 anos</option>
+                <option value="12">Até 12 anos</option>
+                <option value="14" selected>Até 14 anos (bloqueia 16+ e 18+)</option>
+                <option value="16">Até 16 anos (bloqueia 18+)</option>
+              </select>
+            </div>
+          </div>
+          <label class="checkbox-row">
+            <input id="set-parental-kids" type="checkbox" checked>
+            <span>Exigir PIN para sair do <strong>Perfil Kids</strong>.</span>
+          </label>
+          <div>
+            <button id="btn-save-parental" class="btn btn-primary btn-sm" type="button">Salvar Controle Parental</button>
+          </div>
+        </div>
+
+        <div class="settings-card">
+          <div class="settings-card-head">
+            <h3>Assinatura, Teste de 7 Dias & Chave PIX</h3>
+            <span id="settings-trial-status" class="status-pill status-local">7 dias grátis</span>
+          </div>
+          <p class="settings-hint">
+            Novos usuários ganham <strong>7 dias gratuitos</strong> automaticamente. Configure abaixo sua chave PIX real para receber pagamentos e teste o bloqueio pós-trial agora mesmo:
+          </p>
+          <div class="studio-grid-2">
+            <div class="form-field">
+              <label for="settings-pix-key">Chave PIX do Recebedor (CPF, E-mail, Celular ou Aleatória)</label>
+              <input id="settings-pix-key" type="text" class="text-input" placeholder="sua-chave-pix@email.com">
+            </div>
+            <div class="form-field">
+              <label for="settings-pix-name">Nome do Recebedor no PIX</label>
+              <input id="settings-pix-name" type="text" class="text-input" placeholder="CINEFLUX STREAMING">
+            </div>
+          </div>
+          <div class="tmdb-actions-row">
+            <button id="btn-save-pix-config" class="btn btn-primary btn-sm" type="button">Salvar Chave PIX</button>
+            <button id="btn-sim-expire-trial" class="btn btn-glass btn-sm" type="button">⏩ Simular Fim dos 7 Dias</button>
+            <button id="btn-sim-reset-trial" class="btn btn-ghost-sm" type="button">🔄 Reiniciar 7 Dias Grátis</button>
+            <button id="btn-sim-cancel-sub" class="btn btn-ghost-sm" type="button" hidden>Cancelar Assinatura</button>
+          </div>
+        </div>
+
+        <div class="settings-card">
+          <div class="settings-card-head">
+            <h3>Catálogo Ao Vivo via TMDB API (Opcional)</h3>
+            <span id="tmdb-status-badge" class="status-pill status-local">Catálogo Curado Local</span>
+          </div>
+          <p class="settings-hint">
+            O CineFlux já vem pronto com um catálogo exclusivo em 4K. Se quiser expandir com milhares de lançamentos reais do cinema e da Netflix/HBO em tempo real, cole sua chave gratuita da API v3 do <strong>The Movie Database (TMDB)</strong> abaixo.
+          </p>
+          <div class="tmdb-input-row">
+            <input id="tmdb-api-key-input" type="password" class="text-input" placeholder="Cole sua chave TMDB API v3 aqui...">
+            <button id="btn-connect-tmdb" class="btn btn-primary" type="button">Conectar</button>
+          </div>
+          <div class="tmdb-actions-row">
+            <button id="btn-disconnect-tmdb" class="btn btn-ghost-sm" type="button" hidden>Voltar ao Catálogo Local</button>
+            <button id="btn-reset-progress" class="btn btn-ghost-sm" type="button">Limpar Histórico de Reprodução</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- FULL CUSTOM STREAMING VIDEO PLAYER (Netflix × YouCine Hybrid)         -->
+  <!-- ===================================================================== -->
+  <div id="video-player-overlay" class="player-overlay" role="dialog" aria-modal="true" aria-label="Player de vídeo" hidden>
+    <div id="player-stage" class="player-stage">
+      <video id="player-video" class="player-video" playsinline controlsList="nodownload" disableRemotePlayback draggable="false" oncontextmenu="return false;" crossorigin="anonymous"></video>
+      <canvas id="player-fallback-canvas" class="player-fallback-canvas" hidden></canvas>
+      <div id="player-youtube-wrap" class="player-youtube-wrap" hidden></div>
+
+      <!-- Live Synchronized Subtitles -->
+      <div id="player-subtitle-box" class="player-subtitle-box" aria-live="polite"></div>
+
+      <!-- Loading Spinner -->
+      <div id="player-loader" class="player-loader" hidden>
+        <div class="spinner-ring"></div>
+        <span>Carregando stream em 4K UHD...</span>
+      </div>
+
+      <!-- Center Play/Pause Flash Feedback -->
+      <div id="player-center-feedback" class="player-center-feedback" aria-hidden="true"></div>
+
+      <!-- Floating "Pular Intro" Button (Netflix signature) -->
+      <button id="btn-skip-intro" class="btn-skip-intro" type="button" hidden>
+        Pular Intro
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19" stroke="currentColor" stroke-width="2.5"/></svg>
+      </button>
+
+      <!-- Next Episode Auto-Countdown Card -->
+      <div id="player-next-card" class="player-next-card" hidden>
+        <span class="next-eyebrow">PRÓXIMO EPISÓDIO</span>
+        <strong id="next-ep-title">E02 — Próximo Episódio</strong>
+        <div class="next-actions">
+          <button id="btn-play-next-now" class="btn btn-white btn-sm" type="button">▶ Assistir Agora</button>
+          <button id="btn-cancel-next" class="btn btn-glass btn-sm" type="button">Cancelar</button>
+        </div>
+      </div>
+
+      <!-- Top HUD -->
+      <div class="player-hud-top">
+        <button id="btn-player-back" class="player-back-btn" type="button" aria-label="Voltar ao catálogo">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>
+          <span>Voltar</span>
+        </button>
+        <div class="player-title-meta">
+          <span id="player-title-main" class="player-title-main">Título</span>
+          <span id="player-title-sub" class="player-title-sub"></span>
+        </div>
+        <div class="player-top-badges">
+          <button id="btn-player-rotate-top" class="player-ctrl-btn player-pill-btn" type="button" title="Deitar tela na horizontal / vertical">🔄 Girar</button>
+          <button id="btn-player-report" class="player-ctrl-btn player-pill-btn" type="button" title="Reportar erro no vídeo/áudio/legenda">⚠ Reportar</button>
+          <span id="player-quality-badge" class="tech-badge tech-4k">4K UHD</span>
+          <span id="player-audio-badge" class="tech-badge">DUB PT-BR</span>
+        </div>
+      </div>
+
+      <!-- Bottom HUD -->
+      <div class="player-hud-bottom">
+        <!-- Timeline Scrubber -->
+        <div id="player-progress-wrap" class="player-progress-wrap" role="slider" aria-label="Linha do tempo" tabindex="0">
+          <div id="player-hover-time" class="player-hover-time" hidden>00:00</div>
+          <div class="player-progress-track">
+            <div id="player-progress-buffered" class="player-progress-buffered"></div>
+            <div id="player-progress-fill" class="player-progress-fill">
+              <span class="player-progress-thumb"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Controls Row -->
+        <div class="player-controls-row">
+          <div class="player-controls-left">
+            <button id="btn-play-pause" class="player-ctrl-btn" type="button" aria-label="Reproduzir ou pausar" title="Espaço">
+              <svg id="icon-play" viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+              <svg id="icon-pause" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" hidden><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+            </button>
+            <button id="btn-rewind-10" class="player-ctrl-btn" type="button" aria-label="Voltar 10 segundos" title="Voltar 10s (←)">
+              <span class="skip-label">-10s</span>
+            </button>
+            <button id="btn-forward-10" class="player-ctrl-btn" type="button" aria-label="Avançar 10 segundos" title="Avançar 10s (→)">
+              <span class="skip-label">+10s</span>
+            </button>
+
+            <div class="player-volume-group">
+              <button id="btn-mute" class="player-ctrl-btn" type="button" aria-label="Silenciar" title="Mudo (M)">
+                <svg id="icon-vol-on" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                <svg id="icon-vol-off" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" hidden><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+              </button>
+              <input id="player-volume-slider" class="player-volume-slider" type="range" min="0" max="1" step="0.05" value="0.85" aria-label="Volume">
+            </div>
+
+            <div class="player-time-readout">
+              <span id="player-time-current">00:00</span>
+              <span class="time-sep">/</span>
+              <span id="player-time-total">00:00</span>
+            </div>
+          </div>
+
+          <div class="player-controls-right">
+            <!-- Next Episode button (for series) -->
+            <button id="btn-player-next-ep" class="player-ctrl-btn player-pill-btn" type="button" hidden>
+              Próximo Ep. →
+            </button>
+
+            <!-- Episodes Drawer button (for series) -->
+            <button id="btn-player-episodes" class="player-ctrl-btn player-pill-btn" type="button" hidden>
+              Episódios
+            </button>
+
+            <!-- Audio & Subtitles Popover -->
+            <div class="player-menu-wrap">
+              <button id="btn-player-audio" class="player-ctrl-btn player-pill-btn" type="button" title="Áudio e Legendas">
+                Áudio & Legendas
+              </button>
+              <div id="menu-player-audio" class="player-popover" hidden>
+                <div class="player-popover-cols">
+                  <div>
+                    <div class="player-popover-title">Áudio</div>
+                    <button class="player-opt active" data-audio="pt-BR" type="button">Português (Dublado)</button>
+                    <button class="player-opt" data-audio="en-US" type="button">Inglês (Original)</button>
+                    <button class="player-opt" data-audio="es-ES" type="button">Espanhol</button>
+                  </div>
+                  <div>
+                    <div class="player-popover-title">Legendas</div>
+                    <button class="player-opt active" data-sub="pt-BR" type="button">Português (BR)</button>
+                    <button class="player-opt" data-sub="en-US" type="button">Inglês</button>
+                    <button class="player-opt" data-sub="off" type="button">Desativadas</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Quality & Speed Popover (YouCine favorite) -->
+            <div class="player-menu-wrap">
+              <button id="btn-player-quality" class="player-ctrl-btn player-pill-btn" type="button" title="Qualidade e Velocidade">
+                <span id="label-current-quality">4K</span> · <span id="label-current-speed">1x</span>
+              </button>
+              <div id="menu-player-quality" class="player-popover" hidden>
+                <div class="player-popover-cols">
+                  <div>
+                    <div class="player-popover-title">Qualidade</div>
+                    <button class="player-opt active" data-quality="4K" type="button">4K UHD (2160p)</button>
+                    <button class="player-opt" data-quality="1080p" type="button">Full HD (1080p)</button>
+                    <button class="player-opt" data-quality="720p" type="button">HD (720p)</button>
+                    <button class="player-opt" data-quality="Auto" type="button">Automático</button>
+                  </div>
+                  <div>
+                    <div class="player-popover-title">Velocidade</div>
+                    <button class="player-opt" data-speed="0.75" type="button">0.75x</button>
+                    <button class="player-opt active" data-speed="1" type="button">1.0x Normal</button>
+                    <button class="player-opt" data-speed="1.25" type="button">1.25x</button>
+                    <button class="player-opt" data-speed="1.5" type="button">1.5x</button>
+                    <button class="player-opt" data-speed="2" type="button">2.0x</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Rotate Screen (Horizontal / Vertical) -->
+            <button id="btn-rotate-screen" class="player-ctrl-btn player-pill-btn" type="button" aria-label="Deitar tela na horizontal" title="Deitar tela na horizontal / vertical">
+              🔄 Horizontal
+            </button>
+
+            <!-- Fullscreen -->
+            <button id="btn-fullscreen" class="player-ctrl-btn" type="button" aria-label="Tela cheia" title="Tela cheia (F)">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- In-Player Episodes Drawer -->
+      <aside id="player-episodes-drawer" class="player-episodes-drawer" hidden>
+        <div class="drawer-head">
+          <h3 id="drawer-series-title">Episódios</h3>
+          <button id="btn-close-ep-drawer" class="icon-btn" type="button" aria-label="Fechar episódios">✕</button>
+        </div>
+        <div id="drawer-episodes-list" class="drawer-episodes-list"></div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- OWNER-ONLY ADMIN VAULT GATE (First-Time Setup & Master Login)         -->
+  <!-- ===================================================================== -->
+  <div id="admin-login-modal" class="modal-backdrop auth-modal-backdrop" role="dialog" aria-modal="true" aria-label="Acesso Administrativo Exclusivo" hidden>
+    <div class="modal-shell modal-shell-auth">
+      <button id="btn-close-admin-login" class="modal-close-btn" type="button" aria-label="Fechar">✕</button>
+      <div class="auth-body">
+        <div class="auth-header">
+          <div class="brand-lockup">
+            <span class="brand-mark">CF</span>
+            <span class="brand-name">ADMIN <span class="brand-accent">VAULT</span></span>
+          </div>
+          <span class="tech-badge tech-4k">ÁREA RESTRITA</span>
+        </div>
+
+        <!-- FIRST-TIME OWNER SETUP -->
+        <div id="admin-setup-panel">
+          <span class="eyebrow-tag">CONFIGURAÇÃO ÚNICA DO DONO</span>
+          <h2 class="auth-heading" style="margin-top:4px;">Crie sua Senha Mestra</h2>
+          <p class="auth-sub">Configure o acesso exclusivo do proprietário. Somente quem souber estas credenciais abrirá o Painel Admin.</p>
+
+          <form id="form-admin-setup" class="auth-form" novalidate>
+            <div class="form-field">
+              <label for="admin-setup-owner">Seu Nome (Proprietário)</label>
+              <input id="admin-setup-owner" type="text" class="text-input" placeholder="Ex: Uriel" required>
+            </div>
+            <div class="form-field">
+              <label for="admin-setup-login">E-mail ou Login Secreto de Admin</label>
+              <input id="admin-setup-login" type="text" class="text-input" placeholder="admin@cineflux.com" required>
+            </div>
+            <div class="form-field">
+              <label for="admin-setup-pass">Senha Mestra (mín. 6 caracteres)</label>
+              <input id="admin-setup-pass" type="password" class="text-input" placeholder="Crie uma senha forte" required>
+            </div>
+            <div class="form-field">
+              <label for="admin-setup-pass2">Confirmar Senha Mestra</label>
+              <input id="admin-setup-pass2" type="password" class="text-input" placeholder="Repita a senha mestra" required>
+            </div>
+            <div id="admin-setup-error" class="form-error" role="alert" hidden></div>
+            <button class="btn btn-primary auth-submit-btn" type="submit">🔐 Trancar Cofre e Abrir Painel Admin</button>
+          </form>
+        </div>
+
+        <!-- SUBSEQUENT OWNER LOGIN -->
+        <div id="admin-auth-panel" hidden>
+          <span class="eyebrow-tag">VERIFICAÇÃO SHA-256</span>
+          <h2 class="auth-heading" style="margin-top:4px;">Acesso do Administrador</h2>
+          <p id="admin-auth-owner-hint" class="auth-sub">Acesso exclusivo do proprietário.</p>
+
+          <form id="form-admin-auth" class="auth-form" novalidate>
+            <div class="form-field">
+              <label for="admin-auth-login">Login de Administrador</label>
+              <input id="admin-auth-login" type="text" class="text-input" autocomplete="username" required>
+            </div>
+            <div class="form-field">
+              <label for="admin-auth-pass">Senha Mestra</label>
+              <input id="admin-auth-pass" type="password" class="text-input" placeholder="Digite sua senha mestra" autocomplete="current-password" required>
+            </div>
+            <div id="admin-auth-error" class="form-error" role="alert" hidden></div>
+            <button class="btn btn-primary auth-submit-btn" type="submit">🔓 Desbloquear Painel Admin</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- OWNER-ONLY FULL-SCREEN ADMIN COMMAND CENTER                           -->
+  <!-- ===================================================================== -->
+  <div id="admin-dashboard" class="admin-dashboard" role="dialog" aria-modal="true" aria-label="Painel Administrativo CINEFLUX" hidden>
+    <aside class="admin-sidebar">
+      <div class="admin-sidebar-top">
+        <div class="brand-lockup">
+          <span class="brand-mark">CF</span>
+          <span class="brand-name">CINE<span class="brand-accent">ADMIN</span></span>
+        </div>
+        <span id="admin-owner-badge" class="admin-owner-pill">👑 Proprietário</span>
+      </div>
+
+      <nav class="admin-nav" aria-label="Menu administrativo">
+        <button class="admin-nav-btn active" data-admin-tab="overview" type="button">📊 Visão Geral</button>
+        <button class="admin-nav-btn" data-admin-tab="catalog" type="button">🎬 Catálogo Completo</button>
+        <button class="admin-nav-btn" data-admin-tab="accounts" type="button">👥 Contas & Assinantes</button>
+        <button class="admin-nav-btn" data-admin-tab="finance" type="button">💰 Financeiro & PIX</button>
+        <button class="admin-nav-btn" data-admin-tab="moderation" type="button">⚠ Relatos & Comentários</button>
+        <button class="admin-nav-btn" data-admin-tab="security" type="button">🔒 Segurança & Backup</button>
+      </nav>
+
+      <div class="admin-sidebar-footer">
+        <button id="btn-admin-quick-add" class="btn btn-primary btn-sm" type="button" style="width:100%;">+ Publicar Filme</button>
+        <button id="btn-admin-browse-site" class="btn btn-glass btn-sm" type="button" style="width:100%;">👁 Ver Site (Modo Admin)</button>
+        <button id="btn-admin-lock-exit" class="btn btn-ghost-sm" type="button" style="width:100%;">🔒 Trancar e Sair</button>
+      </div>
+    </aside>
+
+    <section class="admin-workspace">
+      <div id="admin-main-content" class="admin-main-content"></div>
+    </section>
+  </div>
+
+  <!-- Floating Admin Active Bar (shown only when Owner clicks "Ver Site em Modo Admin") -->
+  <div id="admin-active-bar" class="admin-active-bar" hidden>
+    <span>👑 <strong>Modo Administrador Ativo</strong> — você pode deletar qualquer filme diretamente no site</span>
+    <div style="display:flex; gap:8px;">
+      <button id="btn-bar-open-admin" class="btn btn-primary btn-sm" type="button">Voltar ao Painel</button>
+      <button id="btn-bar-lock-admin" class="btn btn-glass btn-sm" type="button">🔒 Trancar</button>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MOBILE APP QR & REAL-TIME SYNC MODAL (PC <-> Celular Coligados)       -->
+  <!-- ===================================================================== -->
+  <div id="mobile-app-modal" class="modal-backdrop confirm-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="mobile-app-heading" hidden>
+    <div class="modal-shell modal-shell-sm">
+      <button id="btn-close-mobile-app" class="modal-close-btn" type="button" aria-label="Fechar">✕</button>
+      <div class="settings-body">
+        <span class="eyebrow-tag">📱 APLICATIVO COLIGADO EM TEMPO REAL</span>
+        <h2 id="mobile-app-heading">Abrir & Instalar CINEFLUX no Celular</h2>
+        <p class="settings-hint">
+          O site do computador e o aplicativo do celular são <strong>100% coligados em tempo real</strong>: qualquer filme postado, deletado, comentário, conta ou alteração no Admin feita no celular atualiza na hora no PC (e vice-versa).
+        </p>
+
+        <div class="mobile-connect-grid">
+          <div class="mobile-qr-frame">
+            <img id="mobile-app-qr-img" src="" alt="QR Code para abrir o App CINEFLUX no celular">
+          </div>
+          <div class="pix-info-col">
+            <strong id="mobile-connect-clients" style="font-size:0.86rem; color:#86efac;">🟢 Conectando ao servidor...</strong>
+            <p class="pix-steps">1. Conecte o celular no mesmo <strong>Wi-Fi</strong> deste PC.<br>2. Aponte a câmera para o QR Code ao lado.<br>3. No navegador do celular, toque em <strong>"Instalar App / Adicionar à tela inicial"</strong>.</p>
+            <div class="pix-copy-row">
+              <input id="mobile-app-url-input" type="text" class="text-input" readonly aria-label="Link do App Mobile">
+              <button id="btn-copy-mobile-url" class="btn btn-glass btn-sm" type="button">📋 Copiar</button>
+            </div>
+            <div class="tmdb-actions-row">
+              <button id="btn-share-app-whatsapp" class="btn btn-primary btn-sm" type="button" style="background:linear-gradient(135deg,#25d366,#128c7e); box-shadow:0 6px 20px rgba(37,211,102,0.28);">💬 Enviar no WhatsApp</button>
+              <a id="btn-launch-mobile-preview" href="/app" target="_blank" rel="noopener" class="btn btn-glass btn-sm">📱 Abrir App Mobile</a>
+              <a href="/instalar" target="_blank" rel="noopener" class="btn btn-ghost-sm">Página /instalar</a>
+              <a id="btn-modal-download-apk" href="/download/CINEFLUX.apk" class="btn btn-white btn-sm" hidden>⬇ Baixar APK Android</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- ===================================================================== -->
+  <!-- FOOTER                                                                -->
+  <!-- ===================================================================== -->
+  <footer class="site-footer">
+    <div class="container-fluid footer-inner">
+      <div class="footer-brand">
+        <div class="brand-lockup">
+          <span class="brand-mark">CF</span>
+          <span class="brand-name">CINE<span class="brand-accent">FLUX</span></span>
+        </div>
+        <p class="footer-tagline">Experiência de cinema em 4K UHD, Dolby Vision, dublado e legendado — inspirada no melhor da Netflix, Max e YouCine.</p>
+      </div>
+      <div class="footer-links-grid">
+        <div>
+          <h4>Navegação</h4>
+          <button class="footer-link" data-nav="inicio" type="button">Início</button>
+          <button class="footer-link" data-nav="filmes" type="button">Filmes em 4K</button>
+          <button class="footer-link" data-nav="series" type="button">Séries Exclusivas</button>
+          <button class="footer-link" data-nav="animes" type="button">Animes</button>
+        </div>
+        <div>
+          <h4>Recursos</h4>
+          <button class="footer-link" data-nav="bombando" type="button">Top 10 Brasil</button>
+          <button class="footer-link" data-nav="minha-lista" type="button">Minha Lista</button>
+          <button class="footer-link" id="footer-open-studio" type="button">+ Adicionar Filme / Série</button>
+          <button class="footer-link" id="footer-open-billing" type="button">Planos & 7 Dias Grátis</button>
+          <button class="footer-link" id="footer-open-referral" type="button">Indique e Ganhe (+3 dias)</button>
+          <button class="footer-link" id="footer-open-tv" type="button">Conectar Smart TV</button>
+          <button class="footer-link" id="footer-open-mobile-app" type="button">📱 App Celular (Sincronizado)</button>
+          <button class="footer-link" id="footer-open-auth" type="button">Criar Conta / Entrar</button>
+          <button class="footer-link" id="footer-open-settings" type="button">Conectar API TMDB</button>
+          <button class="footer-link" id="footer-open-profiles" type="button">Perfis & Modo Kids</button>
+        </div>
+        <div>
+          <h4>Qualidade & Suporte</h4>
+          <span class="footer-meta-item">4K Ultra HD · HDR10+</span>
+          <span class="footer-meta-item">Áudio Dublado PT-BR & Original</span>
+          <span class="footer-meta-item">Atalhos: / Buscar · Espaço Play</span>
+          <span class="footer-meta-item">100% Responsivo TV, Desktop e Mobile</span>
+        </div>
+      </div>
+    </div>
+    <div class="container-fluid footer-bottom">
+      <span>© 2026 CINEFLUX Streaming. Todos os direitos reservados.</span>
+      <span class="footer-tech-pills">
+        <span class="sync-pill is-offline" data-sync-indicator>● Modo Local</span>
+        <span class="tech-badge tech-4k">4K UHD</span>
+        <span class="tech-badge tech-violet">DOLBY VISION</span>
+        <span class="tech-badge">PT-BR DUB/LEG</span>
+      </span>
+    </div>
+  </footer>
+
+  <!-- HLS.js for adaptive .m3u8 streaming (Bunny Stream / Cloudflare Stream — 100% Play Only!) -->
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js" defer></script>
+  <!-- Scripts loaded sequentially (sync.js first for transparent real-time PC <-> Mobile sync!) -->
+  <script src="js/sync.js?v=20260430"></script>
+  <script src="js/data.js?v=20260430"></script>
+  <script src="js/tmdb.js?v=20260430"></script>
+  <script src="js/auth.js?v=20260430"></script>
+  <script src="js/studio.js?v=20260430"></script>
+  <script src="js/billing.js?v=20260430"></script>
+  <script src="js/features.js?v=20260430"></script>
+  <script src="js/admin.js?v=20260430"></script>
+  <script src="js/player.js?v=20260430"></script>
+  <script src="js/app.js?v=20260430"></script>
+
+  <!-- Smart TV Remote Hint Pill (auto-hides during playback) -->
+  <div class="tv-remote-bar" aria-hidden="true">
+    <span><kbd>⬆⬇⬅➡</kbd> Navegar</span>
+    <span><kbd>OK</kbd> Selecionar</span>
+    <span><kbd>VOLTAR</kbd> Fechar</span>
+    <span><kbd>⏯</kbd> Play / Pause</span>
+  </div>
+
+  <script src="js/tv.js?v=20260430"></script>
+</body>
+</html>

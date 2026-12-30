@@ -143,24 +143,35 @@
     </p>
 
     <div class="dl-actions">
-      <a id="dl-btn-apk" href="/download/CINEFLUX.apk" class="btn btn-white" hidden>⬇ Baixar CINEFLUX.apk (Android)</a>
-      <button id="dl-btn-install" class="btn btn-primary" type="button">📲 Instalar Aplicativo no Celular Agora</button>
+      <a id="dl-btn-apk" href="/download/CINEFLUX.apk" class="btn btn-white" hidden>⬇ Baixar CINEFLUX.apk (Celular Android)</a>
+      <a id="dl-btn-tv-apk" href="/download/CINEFLUX-TV.apk" class="btn btn-primary" hidden>📺 Baixar CINEFLUX-TV.apk (Smart TV / Pendrive USB)</a>
+      <button id="dl-btn-install" class="btn btn-glass" type="button">📲 Instalar Atalho no Celular Agora</button>
       <button id="dl-btn-whatsapp" class="btn btn-whatsapp" type="button">💬 Enviar App pelo WhatsApp</button>
-      <a href="/app" class="btn btn-glass">▶ Abrir App CINEFLUX</a>
+      <a href="/app" class="btn btn-glass">▶ Abrir App Celular</a>
     </div>
 
     <div id="dl-apk-ready-note" class="dl-apk-note" hidden>
-      ✅ Arquivo <strong>CINEFLUX.apk</strong> pronto! Após baixar, abra o arquivo no celular e toque em <strong>Instalar</strong>.
+      ✅ Apps prontos! <strong>CINEFLUX.apk</strong> (celular) e <strong>CINEFLUX-TV.apk</strong> (copie no <strong>Pendrive USB</strong> e instale na TV TCL / Android TV / Google TV / Fire TV / TV Box!).
+    </div>
+
+    <div id="dl-tv-steps" class="dl-steps-card">
+      <strong>📺 Como instalar na Smart TV (Pendrive USB ou Navegador):</strong>
+      <ol>
+        <li><strong>TCL, Android TV, Google TV, Philco, Philips, Xiaomi, Fire TV e TV Box:</strong> clique em <strong>"📺 Baixar CINEFLUX-TV.apk"</strong> acima, copie o arquivo para um <strong>Pendrive USB</strong>, plugue na TV, abra o <strong>Gerenciador de Arquivos</strong> da TV e clique em <strong>CINEFLUX-TV.apk → Instalar</strong>!</li>
+        <li><strong>Samsung (Tizen) e LG (webOS):</strong> essas TVs não instalam arquivos <code>.apk</code>, mas você usa o <strong>CINEFLUX TV em tela cheia com o controle remoto</strong> abrindo o <strong>Navegador da TV</strong> e acessando: <strong style="color:#fde047;">cineflux-streaming.onrender.com/tv</strong></li>
+      </ol>
     </div>
 
     <div id="dl-steps" class="dl-steps-card"></div>
 
     <div class="dl-footer-links">
-      <a href="/app">Abrir versão Celular</a>
+      <a href="/tv">📺 Abrir Modo Smart TV</a>
       <span>·</span>
-      <a href="/">Abrir versão Computador</a>
+      <a href="/app">📱 Versão Celular</a>
       <span>·</span>
-      <button id="dl-btn-copy" type="button" class="text-btn">📋 Copiar Link de Instalação</button>
+      <a href="/">💻 Versão PC</a>
+      <span>·</span>
+      <button id="dl-btn-copy" type="button" class="text-btn">📋 Copiar Link</button>
     </div>
   </main>
 
@@ -176,6 +187,7 @@
       const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent || '');
       const stepsEl = document.getElementById('dl-steps');
       const apkBtn = document.getElementById('dl-btn-apk');
+      const tvApkBtn = document.getElementById('dl-btn-tv-apk');
       const apkNote = document.getElementById('dl-apk-ready-note');
       const installBtn = document.getElementById('dl-btn-install');
 
@@ -235,8 +247,14 @@
           if (net.installUrl) shareUrl = net.installUrl;
           if (net.apkAvailable && net.apkUrl) {
             apkBtn.href = net.apkUrl;
-            apkBtn.textContent = `⬇ Baixar CINEFLUX.apk (${net.apkSizeMB} MB)`;
+            apkBtn.textContent = `⬇ Baixar CINEFLUX.apk — Celular (${net.apkSizeMB} MB)`;
             apkBtn.hidden = false;
+            apkNote.hidden = false;
+          }
+          if (net.tvApkAvailable && net.tvApkUrl && tvApkBtn) {
+            tvApkBtn.href = net.tvApkUrl;
+            tvApkBtn.textContent = `📺 Baixar CINEFLUX-TV.apk — Smart TV / Pendrive (${net.tvApkSizeMB} MB)`;
+            tvApkBtn.hidden = false;
             apkNote.hidden = false;
           }
         }).catch(() => {});

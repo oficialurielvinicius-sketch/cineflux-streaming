@@ -6,7 +6,7 @@
  * WITHOUT resetting the other device's active page/tab!
  */
 (function () {
-  const IS_VIRTUAL_OFFLINE = window.location.hostname === 'cineflux.local';
+  const IS_VIRTUAL_OFFLINE = window.location.hostname === 'cineflux.local' || window.location.hostname === 'cineflux-tv.local';
   const IS_HTTP = !IS_VIRTUAL_OFFLINE && (window.location.protocol === 'http:' || window.location.protocol === 'https:');
   const CLIENT_ID = `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 

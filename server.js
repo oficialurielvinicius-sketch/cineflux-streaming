@@ -1183,6 +1183,9 @@ const server = http.createServer(async (req, res) => {
     const apkFile = path.join(ROOT, 'downloads', 'CINEFLUX.apk');
     const hasApk = fs.existsSync(apkFile);
     const apkSizeMB = hasApk ? Number((fs.statSync(apkFile).size / (1024 * 1024)).toFixed(2)) : 0;
+    const tvApkFile = path.join(ROOT, 'downloads', 'CINEFLUX-TV.apk');
+    const hasTvApk = fs.existsSync(tvApkFile);
+    const tvApkSizeMB = hasTvApk ? Number((fs.statSync(tvApkFile).size / (1024 * 1024)).toFixed(2)) : 0;
     return sendJson(res, 200, {
       ip,
       port: PORT,
@@ -1190,11 +1193,16 @@ const server = http.createServer(async (req, res) => {
       isOnlineHttps: origin.startsWith('https://'),
       desktopUrl: `${origin}/`,
       mobileUrl: `${origin}/app`,
+      tvUrl: `${origin}/tv`,
       installUrl: `${origin}/instalar`,
       apkAvailable: hasApk,
       apkSizeMB,
       apkUrl: hasApk ? `${origin}/download/CINEFLUX.apk` : null,
+      tvApkAvailable: hasTvApk,
+      tvApkSizeMB,
+      tvApkUrl: hasTvApk ? `${origin}/download/CINEFLUX-TV.apk` : null,
       latestApkVersion: '2.2.0',
+      latestTvApkVersion: '1.0.0',
       latestApkNotes: '🪪 Cadastro com CPF (7 dias grátis por CPF) · 📱 Layout 100% responsivo no celular · ☁️ Nuvem Privada Backblaze B2 · 📺 Tela horizontal automática',
       videoServer: getMediaStorageStats(),
       connectedClients: sseClients.size,
@@ -1372,6 +1380,27 @@ const server = http.createServer(async (req, res) => {
     } catch (err) {
       return sendJson(res, 400, { ok: false, error: err.message });
     }
+  }
+
+  // 1b2. Direct Smart TV / Android TV APK Download Route (Pendrive USB / TCL / Google TV / Fire TV / TV Box!)
+  if (pathname === '/download/CINEFLUX-TV.apk' && (req.method === 'GET' || req.method === 'HEAD')) {
+    const tvApkFile = path.join(ROOT, 'downloads', 'CINEFLUX-TV.apk');
+    if (!fs.existsSync(tvApkFile)) {
+      return sendJson(res, 404, { error: 'Arquivo CINEFLUX-TV.apk ainda não compilado na pasta downloads/.' });
+    }
+    const stat = fs.statSync(tvApkFile);
+    res.writeHead(200, {
+      'Content-Type': 'application/vnd.android.package-archive',
+      'Content-Disposition': 'attachment; filename="CINEFLUX-TV.apk"',
+      'Content-Length': stat.size,
+      'Cache-Control': 'no-cache'
+    });
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    fs.createReadStream(tvApkFile).pipe(res);
+    return;
   }
 
   // 1b. Direct Android APK Download Route (supports GET & HEAD for Android Download Manager)
@@ -1894,10 +1923,11 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // 6. Static Files + Clean Routes (/app -> mobile.html, /instalar -> instalar.html)
+  // 6. Static Files + Clean Routes (/app -> mobile.html, /tv -> tv.html, /instalar -> instalar.html)
   let relPath = pathname;
   if (relPath === '/' || relPath === '') relPath = '/index.html';
   else if (relPath === '/app' || relPath === '/app/' || relPath === '/mobile') relPath = '/mobile.html';
+  else if (relPath === '/tv' || relPath === '/tv/' || relPath === '/smarttv') relPath = '/tv.html';
   else if (relPath === '/instalar' || relPath === '/instalar/' || relPath === '/baixar') relPath = '/instalar.html';
 
   let filePath = path.join(ROOT, relPath);
