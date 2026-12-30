@@ -504,6 +504,7 @@ window.CineFluxAdmin = (function () {
                 <p class="manage-meta">${item.year} · ★ ${item.score} · ${item.country || 'Intl'} · ${(item.genres || []).join(', ')}</p>
               </div>
               <div class="manage-actions">
+                <button class="btn btn-glass btn-sm" data-adm-edit-any="${item.id}" type="button" title="Editar filme ou série">✏ Editar</button>
                 <button class="btn ${isHero ? 'btn-primary' : 'btn-ghost-sm'} btn-sm" data-adm-toggle-hero="${item.id}" type="button" title="Destacar no Banner Principal">★ Hero</button>
                 <button class="btn ${isNew ? 'btn-glass' : 'btn-ghost-sm'} btn-sm" data-adm-toggle-new="${item.id}" type="button">NOVO</button>
                 <button class="btn btn-ghost-sm" data-adm-toggle-hide="${item.id}" type="button">${isHidden ? '👁 Mostrar' : '🙈 Ocultar'}</button>
@@ -958,6 +959,21 @@ window.CineFluxAdmin = (function () {
       }
 
       // Catalog Super-Admin Actions
+      const editAny = e.target.closest('[data-adm-edit-any]');
+      if (editAny) {
+        const id = editAny.dataset.admEditAny;
+        const item = readPlatformSnapshot().fullCatalog.find((x) => x.id === id);
+        if (item && window.CineFluxStudio) {
+          dom.dashboard.hidden = true;
+          window.CineFluxStudio.editById(id, {
+            asAdmin: true,
+            fallbackItem: item,
+            returnToAdmin: true
+          });
+        }
+        return;
+      }
+
       const togHero = e.target.closest('[data-adm-toggle-hero]');
       if (togHero) {
         const id = togHero.dataset.admToggleHero;

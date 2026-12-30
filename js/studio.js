@@ -36,6 +36,8 @@ window.CineFluxStudio = (function () {
   const state = {
     customTitles: [],
     editingId: null,
+    editingBaseItem: null,
+    returnToAdminAfterClose: false,
     pendingDeleteId: null,
     activeTab: 'create', // 'create' | 'manage'
     selectedType: 'movie',
@@ -125,7 +127,9 @@ window.CineFluxStudio = (function () {
   }
 
   function canManage(item) {
-    if (!item || !item.isCustom) return false;
+    if (!item) return false;
+    if (window.CineFluxAdmin && window.CineFluxAdmin.isAdminUnlocked()) return true;
+    if (!item.isCustom) return false;
     const active = getActiveOwner();
     return Boolean(item.ownerId && item.ownerId === active.id);
   }
@@ -315,6 +319,7 @@ window.CineFluxStudio = (function () {
 
   function resetForm() {
     state.editingId = null;
+    state.editingBaseItem = null;
     state.selectedType = 'movie';
     state.selectedGenres = ['Ação'];
     state.selectedHubs = ['originals'];
@@ -345,12 +350,14 @@ window.CineFluxStudio = (function () {
     updateLivePreview();
   }
 
-  function populateFormForEdit(item) {
-    if (!canManage(item)) {
+  function populateFormForEdit(item, options = {}) {
+    const isAdmin = Boolean(options.asAdmin || (window.CineFluxAdmin && window.CineFluxAdmin.isAdminUnlocked()));
+    if (!isAdmin && !canManage(item)) {
       window.CineFluxToast?.(`Somente ${item.ownerName || 'o autor'} pode editar este título.`);
       return false;
     }
     state.editingId = item.id;
+    state.editingBaseItem = item.isCustom ? null : item;
     state.selectedType = item.type;
     state.selectedGenres = [...(item.genres || ['Ação'])];
     state.selectedHubs = [...(item.hubs || ['originals'])];
@@ -429,13 +436,15 @@ window.CineFluxStudio = (function () {
     const enteredVideo = dom.videoUrl.value.trim();
     const effectiveVideo = state.localVideoBlobUrl || enteredVideo || defaultDemo;
 
+    const isAdmin = Boolean(window.CineFluxAdmin && window.CineFluxAdmin.isAdminUnlocked());
     const existingItem = state.editingId ? state.customTitles.find((t) => t.id === state.editingId) : null;
-    if (existingItem && !canManage(existingItem)) {
+    if (existingItem && !isAdmin && !canManage(existingItem)) {
       window.CineFluxToast?.(`Ação bloqueada: somente ${existingItem.ownerName || 'o autor'} pode alterar este título.`);
       return;
     }
 
     const activeOwner = getActiveOwner();
+    const editingBase = state.editingBaseItem;
     const id = state.editingId || `custom-${Date.now()}`;
     if (state.localVideoBlobUrl) {
       sessionBlobUrls[id] = state.localVideoBlobUrl;
@@ -445,13 +454,14 @@ window.CineFluxStudio = (function () {
     if (audio.includes('Dublado') && audio.includes('Legendado')) badges.push('DUB / LEG');
     else if (audio.includes('Dublado')) badges.push('DUBLADO PT-BR');
     else badges.push('LEGENDADO');
-    badges.push('ADICIONADO');
+    badges.push(editingBase ? 'EDITADO ADMIN' : 'ADICIONADO');
 
     const item = {
       id,
       isCustom: true,
+      replacesBaseId: editingBase ? editingBase.id : (existingItem ? existingItem.replacesBaseId : null),
       ownerId: existingItem ? existingItem.ownerId : activeOwner.id,
-      ownerName: existingItem ? existingItem.ownerName : activeOwner.name,
+      ownerName: existingItem ? existingItem.ownerName : (isAdmin ? 'Admin' : activeOwner.name),
       createdAt: existingItem ? existingItem.createdAt : new Date().toLocaleDateString('pt-BR'),
       title,
       country: (dom.country && dom.country.value) || 'Brasil',
@@ -658,6 +668,12 @@ window.CineFluxStudio = (function () {
   function closeModal() {
     if (!dom.modal) return;
     dom.modal.hidden = true;
+    const goBackAdmin = state.returnToAdminAfterClose;
+    state.returnToAdminAfterClose = false;
+    if (goBackAdmin && window.CineFluxAdmin && window.CineFluxAdmin.isAdminUnlocked()) {
+      window.CineFluxAdmin.openDashboard();
+      return;
+    }
     const anyOpen =
       !document.getElementById('profile-gate').hidden ||
       !document.getElementById('detail-modal').hidden ||
@@ -895,18 +911,23 @@ window.CineFluxStudio = (function () {
     updateCountBadge();
   }
 
-  function editById(id) {
+  function editById(id, options = {}) {
     if (!dom.modal) cacheDom();
-    const item = state.customTitles.find((t) => t.id === id);
+    const isAdmin = Boolean(options.asAdmin || (window.CineFluxAdmin && window.CineFluxAdmin.isAdminUnlocked()));
+    let item = state.customTitles.find((t) => t.id === id);
+    if (!item && isAdmin && options.fallbackItem) {
+      item = options.fallbackItem;
+    }
     if (!item) {
       openModal('manage');
       return;
     }
-    if (!canManage(item)) {
+    if (!isAdmin && !canManage(item)) {
       window.CineFluxToast?.(`Ação bloqueada: somente ${item.ownerName || 'o autor'} pode editar este título.`);
       return;
     }
-    populateFormForEdit(item);
+    state.returnToAdminAfterClose = Boolean(options.returnToAdmin);
+    populateFormForEdit(item, { asAdmin: isAdmin });
     dom.modal.hidden = false;
     document.body.classList.add('no-scroll');
   }

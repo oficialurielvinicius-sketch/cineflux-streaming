@@ -760,7 +760,9 @@
      ======================================================================== */
   function getAllRawCatalog() {
     const custom = window.CineFluxStudio ? window.CineFluxStudio.getCustomTitles() : [];
-    return [...custom, ...appState.tmdbItems, ...window.CINEFLUX_DATA.catalog];
+    const customIds = new Set(custom.map((c) => c.id));
+    const base = [...appState.tmdbItems, ...window.CINEFLUX_DATA.catalog].filter((item) => !customIds.has(item.id));
+    return [...custom, ...base];
   }
 
   function rebuildCatalog() {
@@ -1303,7 +1305,7 @@
               ⚠ Reportar
             </button>
             ${isAdminUnlocked
-              ? `${item.isCustom ? `<button class="btn btn-glass" data-edit-custom-id="${item.id}" type="button">✏ Editar</button>` : ''}
+              ? `<button class="btn btn-glass" data-edit-custom-id="${item.id}" type="button">✏ Editar (Admin)</button>
                  <button class="btn btn-danger-glass" data-admin-delete-id="${item.id}" type="button">🗑 Deletar (Admin)</button>`
               : isOwner
                 ? `<button class="btn btn-glass" data-edit-custom-id="${item.id}" type="button">✏ Editar</button>
@@ -1777,14 +1779,15 @@
         return;
       }
 
-      // Edit Custom Title from Detail Modal
+      // Edit Title from Detail Modal (Author or Unlocked Admin for ANY movie/series!)
       const editCustomBtn = e.target.closest('[data-edit-custom-id]');
       if (editCustomBtn) {
         e.stopPropagation();
         const item = findItem(editCustomBtn.dataset.editCustomId);
         if (item && window.CineFluxStudio) {
+          const isAdmin = Boolean(window.CineFluxAdmin && window.CineFluxAdmin.isAdminUnlocked());
           closeDetailModal();
-          window.CineFluxStudio.editById(item.id);
+          window.CineFluxStudio.editById(item.id, { asAdmin: isAdmin, fallbackItem: item });
         }
         return;
       }
