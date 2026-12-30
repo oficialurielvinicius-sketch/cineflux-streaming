@@ -1937,9 +1937,8 @@
       window.open(`https://wa.me/?text=${msg}`, '_blank', 'noopener');
     });
 
-    // Live Real-Time Remote Sync Handler (PC <-> Mobile Phone instant update without F5!)
-    window.addEventListener('cineflux:remote-sync', (ev) => {
-      const { key, label } = ev.detail || {};
+    // Live Real-Time Remote Sync Handler (100% silent in background — never interrupts TV/Mobile playback!)
+    window.addEventListener('cineflux:remote-sync', () => {
       loadState();
       window.CineFluxStudio?.reloadFromStorage?.();
       window.CineFluxAuth?.reloadFromStorage?.();
@@ -1949,14 +1948,13 @@
 
       rebuildCatalog();
       renderProfiles();
-      renderCurrentView(false);
-      if (appState.modalItemId) {
-        const refreshed = findItem(appState.modalItemId);
-        if (refreshed) renderDetailModal(refreshed);
-        else closeDetailModal();
-      }
-      if (key && key !== '*') {
-        showToast(`☁ Sincronizado: ${label || 'Plataforma atualizada em tempo real!'}`);
+      if (!window.CineFluxPlayer || !window.CineFluxPlayer.isOpen()) {
+        renderCurrentView(false);
+        if (appState.modalItemId) {
+          const refreshed = findItem(appState.modalItemId);
+          if (refreshed) renderDetailModal(refreshed);
+          else closeDetailModal();
+        }
       }
     });
 

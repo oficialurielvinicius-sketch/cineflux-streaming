@@ -1,8 +1,7 @@
 /* ==========================================================================
-   CINEFLUX SMART TV — Authentic 960x540 Android TV / Google TV / Samsung / LG UI
-   NOTE: Android TV (TCL 1080p & 4K) runs at xhdpi (2x density) = 960x540 CSS px!
-   Every size below is tuned specifically so Hero + Movie Row fit harmoniously together
-   just like Netflix TV & YouCine TV (never oversized!).
+   CINEFLUX SMART TV — Locked 1280x720 Cinema UI Plane (Netflix TV / YouTube TV standard)
+   Guarantees identical, razor-sharp 16:9 proportions across ALL 720p/1080p/4K TVs
+   (TCL Android TV, Google TV, Fire TV, TV Box, Samsung Tizen & LG webOS)!
    ========================================================================== */
 
 body.is-smart-tv {
@@ -11,7 +10,7 @@ body.is-smart-tv {
   overflow-x: hidden;
   user-select: none;
   -webkit-user-select: none;
-  font-size: 13.5px;
+  font-size: 15px;
   cursor: default;
 }
 
@@ -37,7 +36,7 @@ body.is-smart-tv #btn-open-settings {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 14px;
+  gap: 16px;
   transition: opacity 380ms ease, visibility 380ms ease;
 }
 .tv-splash.hide {
@@ -46,71 +45,71 @@ body.is-smart-tv #btn-open-settings {
   pointer-events: none;
 }
 .tv-splash-logo {
-  width: 82px;
-  height: 82px;
-  border-radius: 20px;
+  width: 94px;
+  height: 94px;
+  border-radius: 22px;
   object-fit: cover;
-  box-shadow: 0 18px 48px rgba(229, 9, 20, 0.5);
+  box-shadow: 0 20px 54px rgba(229, 9, 20, 0.5);
 }
 .tv-splash-tag {
   font-family: var(--font-display);
-  font-size: 0.8rem;
+  font-size: 0.85rem;
   font-weight: 800;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.22em;
   text-transform: uppercase;
   color: #fde68a;
 }
 
-/* Compact Left Smart TV Rail (fits 100% inside 540px Android TV height with zero clipping!) */
+/* Left Smart TV Navigation Rail (fits all 11 icons + pill cleanly in 720px height!) */
 .tv-sidebar {
   position: fixed;
   top: 0;
   left: 0;
   bottom: 0;
-  width: 66px;
+  width: 74px;
   z-index: 150;
-  background: linear-gradient(90deg, rgba(6, 7, 13, 0.98) 0%, rgba(10, 12, 22, 0.94) 85%, rgba(10, 12, 22, 0.78) 100%);
+  background: linear-gradient(90deg, rgba(6, 7, 13, 0.98) 0%, rgba(10, 12, 22, 0.94) 86%, rgba(10, 12, 22, 0.78) 100%);
   border-right: 1px solid rgba(255, 255, 255, 0.08);
-  padding: 12px 10px 10px;
+  padding: 16px 11px 14px;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 5px;
   transition: width 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease;
   overflow: hidden;
 }
 .tv-sidebar.is-expanded,
 .tv-sidebar:hover {
-  width: 212px;
-  box-shadow: 20px 0 56px rgba(0, 0, 0, 0.88);
+  width: 232px;
+  box-shadow: 24px 0 60px rgba(0, 0, 0, 0.9);
 }
 
 .tv-brand-head {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 2px 4px 10px;
+  gap: 11px;
+  padding: 2px 4px 12px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   margin-bottom: 4px;
   white-space: nowrap;
 }
 .tv-brand-mark {
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   flex-shrink: 0;
-  border-radius: 10px;
+  border-radius: 11px;
   background: linear-gradient(135deg, #e50914 0%, #9333ea 100%);
   display: flex;
   align-items: center;
   justify-content: center;
   font-family: var(--font-display);
-  font-size: 0.95rem;
+  font-size: 1.05rem;
   font-weight: 900;
   color: #fff;
-  box-shadow: 0 6px 18px rgba(229, 9, 20, 0.42);
+  box-shadow: 0 6px 20px rgba(229, 9, 20, 0.42);
 }
 .tv-brand-title {
   font-family: var(--font-display);
-  font-size: 1.08rem;
+  font-size: 1.2rem;
   font-weight: 900;
   letter-spacing: -0.02em;
   opacity: 0;
@@ -118,7 +117,7 @@ body.is-smart-tv #btn-open-settings {
 }
 .tv-brand-title small {
   display: block;
-  font-size: 0.56rem;
+  font-size: 0.6rem;
   letter-spacing: 0.14em;
   color: #fde047;
   font-weight: 800;
@@ -131,16 +130,16 @@ body.is-smart-tv #btn-open-settings {
 .tv-nav-item {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 13px;
   width: 100%;
-  min-height: 35px;
-  padding: 0 10px;
-  border-radius: 10px;
+  min-height: 44px;
+  padding: 0 11px;
+  border-radius: 12px;
   background: transparent;
   border: 2px solid transparent;
   color: #94a3b8;
   font-family: var(--font-display);
-  font-size: 0.84rem;
+  font-size: 0.92rem;
   font-weight: 700;
   white-space: nowrap;
   text-align: left;
@@ -148,8 +147,8 @@ body.is-smart-tv #btn-open-settings {
   transition: background 140ms ease, color 140ms ease, transform 140ms ease;
 }
 .tv-nav-ico {
-  font-size: 1.02rem;
-  width: 24px;
+  font-size: 1.15rem;
+  width: 26px;
   text-align: center;
   flex-shrink: 0;
 }
@@ -170,16 +169,16 @@ body.is-smart-tv #btn-open-settings {
 
 .tv-sidebar-spacer {
   flex: 1;
-  min-height: 4px;
+  min-height: 6px;
 }
 
 .tv-status-pill {
-  padding: 5px 6px;
-  border-radius: 8px;
+  padding: 6px 8px;
+  border-radius: 10px;
   background: rgba(34, 197, 94, 0.14);
   border: 1px solid rgba(34, 197, 94, 0.35);
   color: #86efac;
-  font-size: 0.64rem;
+  font-size: 0.68rem;
   font-weight: 800;
   white-space: nowrap;
   overflow: hidden;
@@ -187,148 +186,138 @@ body.is-smart-tv #btn-open-settings {
   text-align: center;
 }
 
-/* Main TV Stage — proportional Netflix/YouCine TV layout! */
+/* Main 1280px Stage */
 body.is-smart-tv .app-main {
-  margin-left: 66px;
-  padding-bottom: 48px;
+  margin-left: 74px;
+  padding-bottom: 54px;
   min-height: 100vh;
 }
 
-/* Balanced Cinema Hero (~50% screen height so movie shelves peek cleanly right below!) */
+/* Balanced 1280x720 Cinema Hero (leaves Hubs + first Movie Row clearly visible on entry!) */
 body.is-smart-tv .hero {
-  height: 52vh;
-  min-height: 248px;
-  max-height: 330px;
+  height: 365px !important;
+  min-height: 340px !important;
+  max-height: 390px !important;
+  padding-top: 0 !important;
 }
 body.is-smart-tv .hero-slide {
   background-size: cover;
   background-position: center 22%;
 }
 body.is-smart-tv .hero-content-wrap {
-  padding: 18px 28px 20px;
-  gap: 12px;
+  padding: 24px 36px 26px !important;
+  flex-direction: row !important;
+  align-items: flex-end !important;
 }
 body.is-smart-tv .hero-kicker {
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 body.is-smart-tv .hero-origin-pill {
-  font-size: 0.66rem;
-  padding: 3px 9px;
+  font-size: 0.72rem;
+  padding: 4px 10px;
 }
 body.is-smart-tv .hero-title {
-  font-size: clamp(1.5rem, 3.1vw, 2.35rem);
+  font-size: 2.35rem !important;
   line-height: 1.05;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 body.is-smart-tv .hero-meta-row {
-  gap: 7px;
-  font-size: 0.76rem;
-  margin-bottom: 6px;
+  gap: 8px;
+  font-size: 0.84rem;
+  margin-bottom: 8px;
 }
 body.is-smart-tv .hero-synopsis {
-  font-size: 0.82rem;
-  line-height: 1.4;
-  max-width: 510px;
+  font-size: 0.92rem;
+  line-height: 1.44;
+  max-width: 600px;
   -webkit-line-clamp: 2;
   margin-bottom: 0;
 }
 body.is-smart-tv .hero-actions {
-  margin-top: 12px;
-  gap: 10px;
+  margin-top: 16px;
+  gap: 12px;
+  width: auto !important;
+  flex-wrap: nowrap !important;
 }
 body.is-smart-tv .hero-actions .btn {
-  padding: 8px 18px;
-  font-size: 0.84rem;
-  border-radius: 10px;
+  padding: 10px 22px !important;
+  font-size: 0.92rem !important;
+  border-radius: 11px;
+  flex: 0 0 auto !important;
 }
 body.is-smart-tv .hero-controls-bar {
-  display: none;
+  display: none !important;
 }
 
-/* Sleek Compact Movie Shelves & Poster Grid (6-7 posters across TV screen!) */
+/* Crisp 1280x720 Movie Shelves & 6-Column Hubs */
 body.is-smart-tv .container-fluid {
-  padding-inline: 24px;
+  padding-inline: 32px !important;
 }
 body.is-smart-tv .home-hubs {
-  margin-top: -10px;
-  margin-bottom: 14px;
+  margin-top: -12px;
+  margin-bottom: 18px;
 }
 body.is-smart-tv .hubs-grid {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+  gap: 12px !important;
 }
 body.is-smart-tv .hub-tile {
-  height: 50px;
-  padding: 6px 8px;
-  border-radius: 10px;
+  height: 58px !important;
+  padding: 8px 10px !important;
+  border-radius: 12px;
 }
 body.is-smart-tv .hub-tile-name {
-  font-size: 0.74rem;
+  font-size: 0.84rem;
 }
 body.is-smart-tv .hub-tile-sub {
-  font-size: 0.58rem;
-}
-body.is-smart-tv .content-row {
-  margin-bottom: 16px;
-}
-body.is-smart-tv .row-header {
-  margin-bottom: 6px;
-}
-body.is-smart-tv .row-title {
-  font-size: 1.04rem;
-}
-body.is-smart-tv .carousel-track {
-  padding: 8px 4px 16px;
-  gap: 12px;
-}
-body.is-smart-tv .poster-card {
-  flex: 0 0 128px;
-  border-radius: 10px;
-}
-body.is-smart-tv .poster-title {
-  font-size: 0.78rem;
-}
-body.is-smart-tv .poster-sub-meta {
   font-size: 0.66rem;
 }
+body.is-smart-tv .content-row {
+  margin-bottom: 22px;
+}
+body.is-smart-tv .row-header {
+  margin-bottom: 8px;
+}
+body.is-smart-tv .row-title {
+  font-size: 1.18rem;
+}
+body.is-smart-tv .carousel-track {
+  padding: 10px 6px 20px;
+  gap: 15px;
+}
+body.is-smart-tv .poster-card {
+  flex: 0 0 158px !important;
+  border-radius: 12px;
+}
+body.is-smart-tv .poster-title {
+  font-size: 0.86rem;
+}
+body.is-smart-tv .poster-sub-meta {
+  font-size: 0.72rem;
+}
 body.is-smart-tv .continue-card {
-  flex: 0 0 212px;
-  border-radius: 10px;
+  flex: 0 0 250px !important;
+  border-radius: 12px;
 }
 body.is-smart-tv .top10-item {
-  flex: 0 0 176px;
+  flex: 0 0 212px !important;
 }
 body.is-smart-tv .top10-item .poster-card {
-  flex: 0 0 122px;
+  flex: 0 0 152px !important;
 }
 body.is-smart-tv .top10-num {
-  font-size: 4.5rem;
+  font-size: 5.4rem;
 }
 body.is-smart-tv .view-browse {
-  padding-top: 20px;
+  padding-top: 26px !important;
 }
 body.is-smart-tv .browse-title {
-  font-size: 1.55rem;
+  font-size: 1.85rem;
 }
 body.is-smart-tv .browse-grid {
-  grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
-  gap: 14px;
-  padding-top: 10px;
-}
-
-/* Gentle upscale ONLY on true 1080p/4K desktop-pixel browsers (Samsung/LG 1080p web) */
-@media (min-width: 1400px) {
-  body.is-smart-tv { font-size: 16px; }
-  body.is-smart-tv .tv-sidebar { width: 80px; padding: 18px 12px; gap: 6px; }
-  body.is-smart-tv .tv-sidebar.is-expanded,
-  body.is-smart-tv .tv-sidebar:hover { width: 240px; }
-  body.is-smart-tv .tv-nav-item { min-height: 44px; font-size: 0.96rem; }
-  body.is-smart-tv .app-main { margin-left: 80px; }
-  body.is-smart-tv .hero { height: 54vh; max-height: 460px; }
-  body.is-smart-tv .hero-title { font-size: 3rem; }
-  body.is-smart-tv .poster-card { flex: 0 0 172px; }
-  body.is-smart-tv .browse-grid { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 18px; }
-  body.is-smart-tv .hub-tile { height: 68px; }
+  grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+  gap: 16px !important;
+  padding-top: 12px;
 }
 
 /* ==========================================================================
@@ -336,11 +325,11 @@ body.is-smart-tv .browse-grid {
    ========================================================================== */
 body.is-smart-tv .tv-focused,
 body.is-smart-tv [data-tv-focusable]:focus-visible {
-  outline: 3px solid #ffffff !important;
+  outline: 3.5px solid #ffffff !important;
   outline-offset: 2px;
   box-shadow:
     0 0 0 6px rgba(229, 9, 20, 0.58),
-    0 14px 36px rgba(0, 0, 0, 0.9) !important;
+    0 16px 40px rgba(0, 0, 0, 0.9) !important;
   position: relative;
   z-index: 30;
 }
@@ -369,32 +358,32 @@ body.is-smart-tv .filter-select.tv-focused {
 /* Compact Couch Remote Legend Bar */
 .tv-remote-bar {
   position: fixed;
-  right: 16px;
-  bottom: 10px;
+  right: 20px;
+  bottom: 12px;
   z-index: 140;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 6px 13px;
+  gap: 14px;
+  padding: 7px 15px;
   border-radius: 99px;
   background: rgba(10, 12, 22, 0.86);
   border: 1px solid rgba(255, 255, 255, 0.14);
   backdrop-filter: blur(12px);
-  font-size: 0.68rem;
+  font-size: 0.74rem;
   color: #cbd5e1;
   pointer-events: none;
   transition: opacity 220ms ease;
 }
 .tv-remote-bar kbd {
   display: inline-block;
-  padding: 1px 6px;
-  margin-right: 3px;
+  padding: 2px 7px;
+  margin-right: 4px;
   border-radius: 5px;
   background: rgba(255, 255, 255, 0.14);
   color: #ffffff;
   font-family: var(--font-display);
   font-weight: 800;
-  font-size: 0.64rem;
+  font-size: 0.68rem;
 }
 body.is-smart-tv.player-active .tv-remote-bar,
 body.is-smart-tv.player-active .tv-sidebar {
@@ -402,50 +391,56 @@ body.is-smart-tv.player-active .tv-sidebar {
   pointer-events: none;
 }
 
-/* Proportionally sized TV Modals (fit cleanly inside 540px height!) */
+/* Proportionally sized 1280x720 TV Modals */
 body.is-smart-tv .modal-shell {
-  max-height: calc(100vh - 28px);
+  max-height: 670px !important;
 }
 body.is-smart-tv .modal-hero {
-  height: 210px;
-  padding: 16px 22px;
+  height: 270px !important;
+  padding: 20px 28px !important;
+}
+body.is-smart-tv .modal-content-grid {
+  grid-template-columns: 1.55fr 1fr !important;
+  padding: 16px 28px 24px !important;
 }
 body.is-smart-tv .modal-shell-auth {
-  width: min(500px, 88vw);
-  max-width: 500px;
+  width: 540px !important;
+  max-width: 92vw !important;
 }
 body.is-smart-tv .tv-qr-shell {
-  width: min(600px, 90vw) !important;
-  max-width: 600px !important;
+  width: 660px !important;
+  max-width: 92vw !important;
 }
 body.is-smart-tv .tv-qr-body {
-  padding: 16px 20px;
-  gap: 8px;
+  padding: 22px 26px;
+  gap: 10px;
 }
 body.is-smart-tv .tv-qr-frame img {
-  width: 168px;
-  height: 168px;
+  width: 196px;
+  height: 196px;
 }
 body.is-smart-tv .player-overlay {
   z-index: 320;
 }
 body.is-smart-tv .player-title-text {
-  font-size: 1.15rem;
+  font-size: 1.25rem;
 }
+
+/* Discreet Cinema Subtitles on 1280x720 TV Plane (~2.8% screen height — exact Netflix TV look!) */
 body.is-smart-tv .player-subtitle-box {
-  max-width: 72%;
+  max-width: 70%;
   font-weight: 600;
   line-height: 1.3;
-  bottom: 64px;
+  bottom: 82px;
 }
 body.is-smart-tv .player-stage.controls-hidden .player-subtitle-box {
-  bottom: 18px;
+  bottom: 22px;
 }
 body.is-smart-tv .player-subtitle-box:not(:empty) {
-  background: rgba(0, 0, 0, 0.28);
-  padding: 3px 10px;
+  background: rgba(0, 0, 0, 0.3);
+  padding: 4px 12px;
   border-radius: 6px;
 }
-body.is-smart-tv .player-subtitle-box.sub-sm { font-size: 13px !important; }
-body.is-smart-tv .player-subtitle-box.sub-md { font-size: 16px !important; }
-body.is-smart-tv .player-subtitle-box.sub-lg { font-size: 20px !important; }
+body.is-smart-tv .player-subtitle-box.sub-sm { font-size: 16px !important; }
+body.is-smart-tv .player-subtitle-box.sub-md { font-size: 20px !important; }
+body.is-smart-tv .player-subtitle-box.sub-lg { font-size: 25px !important; }
