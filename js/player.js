@@ -165,6 +165,7 @@ window.CineFluxPlayer = (function () {
 
     dom.btnNextEp = document.getElementById('btn-player-next-ep');
     dom.btnEpisodes = document.getElementById('btn-player-episodes');
+    dom.btnSubToggle = document.getElementById('btn-player-sub-toggle');
     dom.btnAudioMenu = document.getElementById('btn-player-audio');
     dom.menuAudio = document.getElementById('menu-player-audio');
     dom.btnQualityMenu = document.getElementById('btn-player-quality');
@@ -292,6 +293,7 @@ window.CineFluxPlayer = (function () {
       const p = JSON.parse(localStorage.getItem('cineflux_sub_prefs_v1') || '{}');
       if (p.subSize && ['sm', 'md', 'lg'].includes(p.subSize)) state.subSize = p.subSize;
       if (typeof p.subOffset === 'number' && Number.isFinite(p.subOffset)) state.subOffset = p.subOffset;
+      if (p.subLang && ['pt-BR', 'en-US', 'off'].includes(p.subLang)) state.subLang = p.subLang;
     } catch {}
   }
 
@@ -299,9 +301,31 @@ window.CineFluxPlayer = (function () {
     try {
       localStorage.setItem('cineflux_sub_prefs_v1', JSON.stringify({
         subSize: state.subSize,
-        subOffset: state.subOffset
+        subOffset: state.subOffset,
+        subLang: state.subLang
       }));
     } catch {}
+  }
+
+  function syncSubToggleButton() {
+    if (!dom.btnSubToggle) return;
+    const isOn = state.subLang !== 'off';
+    dom.btnSubToggle.classList.toggle('is-on', isOn);
+    dom.btnSubToggle.textContent = isOn ? '💬 Legenda: ON' : '💬 Legenda: OFF';
+  }
+
+  function toggleSubtitlesOnOff() {
+    if (state.subLang === 'off') {
+      state.subLang = state.lastActiveSubLang || 'pt-BR';
+    } else {
+      state.lastActiveSubLang = state.subLang;
+      state.subLang = 'off';
+    }
+    saveSubPrefs();
+    applyPreferencesUI();
+    refreshSubTrackButtons();
+    updateSubtitle(getCurrentTime());
+    window.CineFluxToast?.(state.subLang === 'off' ? '💬 Legendas desativadas' : '💬 Legendas ativadas');
   }
 
   function applySubtitleBoxStyle() {
@@ -670,6 +694,7 @@ window.CineFluxPlayer = (function () {
     dom.menuAudio.querySelectorAll('[data-sub]').forEach((b) => {
       b.classList.toggle('active', b.dataset.sub === state.subLang);
     });
+    syncSubToggleButton();
     dom.menuQuality.querySelectorAll('[data-quality]').forEach((b) => {
       b.classList.toggle('active', b.dataset.quality === state.quality);
     });
@@ -785,8 +810,8 @@ window.CineFluxPlayer = (function () {
       ? `Temporada ${state.seasonNum} · Episódio ${episode.number}: ${episode.title}`
       : `${item.year} · ${item.durationLabel} · ${item.genres.join(' · ')}`;
 
-    applyPreferencesUI();
     loadSubPrefs();
+    applyPreferencesUI();
     applySubtitleBoxStyle();
     renderEpisodesDrawer();
     closePopovers();
@@ -1155,6 +1180,13 @@ window.CineFluxPlayer = (function () {
       syncMuteUI();
     });
 
+    // Direct 1-Click Subtitle ON/OFF button on the main Player bar!
+    dom.btnSubToggle?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleSubtitlesOnOff();
+      resetIdleTimer();
+    });
+
     // Audio & Subtitles popover
     dom.btnAudioMenu.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1176,6 +1208,8 @@ window.CineFluxPlayer = (function () {
       }
       if (subBtn) {
         state.subLang = subBtn.dataset.sub;
+        if (state.subLang !== 'off') state.lastActiveSubLang = state.subLang;
+        saveSubPrefs();
         applyPreferencesUI();
         refreshSubTrackButtons();
         updateSubtitle(getCurrentTime());
@@ -1321,10 +1355,7 @@ window.CineFluxPlayer = (function () {
         dom.video.muted = !dom.video.muted;
         syncMuteUI();
       } else if (e.key === 'c' || e.key === 'C') {
-        state.subLang = state.subLang === 'off' ? 'pt-BR' : 'off';
-        applyPreferencesUI();
-        updateSubtitle(getCurrentTime());
-        window.CineFluxToast?.(state.subLang === 'off' ? '💬 Legendas desativadas' : '💬 Legendas ativadas (PT-BR)');
+        toggleSubtitlesOnOff();
       } else if (e.key === 'f' || e.key === 'F') {
         dom.btnFullscreen.click();
       } else if (e.key === 'Escape') {

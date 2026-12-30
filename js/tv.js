@@ -29,8 +29,9 @@ window.CineFluxTV = (function () {
     '.btn',
     '.text-btn',
     '.search-chip',
-    '.player-btn',
-    '.player-icon-btn',
+    '.player-ctrl-btn',
+    '.player-opt',
+    '.player-mini-btn',
     '.player-back-btn'
   ].join(',');
 
@@ -45,7 +46,7 @@ window.CineFluxTV = (function () {
 
   function getActiveScope() {
     // Highest priority: Video Player
-    const player = document.getElementById('player-overlay');
+    const player = document.getElementById('video-player-overlay');
     if (player && !player.hidden) return { kind: 'player', root: player };
 
     // Topmost open modals (in z-index priority order)
@@ -223,36 +224,108 @@ window.CineFluxTV = (function () {
 
   function handlePlayerRemote(action) {
     const video = document.getElementById('player-video');
-    const playBtn = document.getElementById('player-play-btn');
-    const hud = document.getElementById('player-overlay');
-    if (hud) {
-      hud.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+    const playBtn = document.getElementById('btn-play-pause');
+    const stage = document.getElementById('player-stage');
+    const player = document.getElementById('video-player-overlay');
+    const menuAudio = document.getElementById('menu-player-audio');
+    const menuQuality = document.getElementById('menu-player-quality');
+    const popoverOpen = Boolean((menuAudio && !menuAudio.hidden) || (menuQuality && !menuQuality.hidden));
+
+    if (stage) {
+      stage.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
     }
 
-    if (action === 'ok' || action === 'playpause') {
+    if (action === 'playpause') {
       if (playBtn) playBtn.click();
       else if (video) { if (video.paused) video.play().catch(() => {}); else video.pause(); }
       return;
     }
     if (action === 'play' && video) { video.play().catch(() => {}); return; }
     if (action === 'pause' && video) { video.pause(); return; }
-    if (action === 'right' || action === 'ff') {
-      const btnFwd = document.getElementById('player-fwd-btn');
-      if (btnFwd) btnFwd.click();
-      else if (video && Number.isFinite(video.duration)) video.currentTime = Math.min(video.duration, video.currentTime + 10);
+    if (action === 'ff') {
+      document.getElementById('btn-forward-10')?.click();
       return;
     }
-    if (action === 'left' || action === 'rw') {
-      const btnBack = document.getElementById('player-rew-btn');
-      if (btnBack) btnBack.click();
-      else if (video) video.currentTime = Math.max(0, video.currentTime - 10);
+    if (action === 'rw') {
+      document.getElementById('btn-rewind-10')?.click();
       return;
     }
-    if (action === 'up' || action === 'down') {
-      const nextBtn = document.getElementById('player-next-ep-btn');
-      const backBtn = document.getElementById('player-back-btn');
-      if (action === 'down' && nextBtn && isVisible(nextBtn)) setFocus(nextBtn, { scroll: false });
-      else if (backBtn && isVisible(backBtn)) setFocus(backBtn, { scroll: false });
+
+    // If a player popover (Audio/Subtitles or Quality) is open, navigate inside it cleanly!
+    if (popoverOpen) {
+      const popRoot = (menuAudio && !menuAudio.hidden) ? menuAudio : menuQuality;
+      const items = [...popRoot.querySelectorAll('.player-opt, .player-mini-btn')].filter(isVisible);
+      if (items.length) {
+        const curIdx = items.indexOf(focusedEl);
+        if (action === 'down' || action === 'right') {
+          setFocus(items[(curIdx + 1 + items.length) % items.length], { scroll: false });
+          return;
+        }
+        if (action === 'up' || action === 'left') {
+          setFocus(items[(curIdx - 1 + items.length) % items.length], { scroll: false });
+          return;
+        }
+      }
+      return;
+    }
+
+    const hudButtons = [
+      document.getElementById('btn-play-pause'),
+      document.getElementById('btn-rewind-10'),
+      document.getElementById('btn-forward-10'),
+      document.getElementById('btn-player-sub-toggle'),
+      document.getElementById('btn-player-audio'),
+      document.getElementById('btn-player-episodes'),
+      document.getElementById('btn-player-quality')
+    ].filter((b) => b && isVisible(b));
+
+    const backBtn = document.getElementById('btn-player-back');
+    const isHudFocused = Boolean(focusedEl && player && player.contains(focusedEl) && (hudButtons.includes(focusedEl) || focusedEl === backBtn));
+
+    // Pressing DOWN opens/focuses the bottom bar directly on "💬 Legenda: ON/OFF" for effortless 1-tap toggle!
+    if (action === 'down') {
+      const subToggle = document.getElementById('btn-player-sub-toggle');
+      const target = (subToggle && isVisible(subToggle)) ? subToggle : hudButtons[0];
+      if (target) setFocus(target, { scroll: false });
+      return;
+    }
+
+    // Pressing UP moves from bottom HUD to Back button (or clears focus so Left/Right seek directly)
+    if (action === 'up') {
+      if (focusedEl && hudButtons.includes(focusedEl) && backBtn && isVisible(backBtn)) {
+        setFocus(backBtn, { scroll: false });
+      } else if (focusedEl) {
+        focusedEl.classList.remove('tv-focused');
+        focusedEl = null;
+      } else if (backBtn && isVisible(backBtn)) {
+        setFocus(backBtn, { scroll: false });
+      }
+      return;
+    }
+
+    // LEFT / RIGHT: navigate between HUD buttons if HUD is focused; otherwise seek -10s / +10s!
+    if (action === 'right') {
+      if (isHudFocused && hudButtons.includes(focusedEl)) {
+        const idx = hudButtons.indexOf(focusedEl);
+        setFocus(hudButtons[(idx + 1) % hudButtons.length], { scroll: false });
+      } else {
+        document.getElementById('btn-forward-10')?.click();
+      }
+      return;
+    }
+    if (action === 'left') {
+      if (isHudFocused && hudButtons.includes(focusedEl)) {
+        const idx = hudButtons.indexOf(focusedEl);
+        setFocus(hudButtons[(idx - 1 + hudButtons.length) % hudButtons.length], { scroll: false });
+      } else {
+        document.getElementById('btn-rewind-10')?.click();
+      }
+      return;
+    }
+
+    if (action === 'ok') {
+      if (playBtn) playBtn.click();
+      else if (video) { if (video.paused) video.play().catch(() => {}); else video.pause(); }
     }
   }
 
@@ -286,7 +359,11 @@ window.CineFluxTV = (function () {
     const scope = getActiveScope();
 
     if (scope.kind === 'player') {
-      const backBtn = document.getElementById('player-back-btn');
+      const menuAudio = document.getElementById('menu-player-audio');
+      const menuQuality = document.getElementById('menu-player-quality');
+      if (menuAudio && !menuAudio.hidden) { menuAudio.hidden = true; return true; }
+      if (menuQuality && !menuQuality.hidden) { menuQuality.hidden = true; return true; }
+      const backBtn = document.getElementById('btn-player-back');
       if (backBtn) backBtn.click();
       else window.CineFluxPlayer?.close?.();
       document.body.classList.remove('player-active');
@@ -407,7 +484,7 @@ window.CineFluxTV = (function () {
     // Sync TV focus ring when using LG Magic Remote pointer or mouse
     document.addEventListener('mouseover', (e) => {
       const target = e.target.closest(FOCUSABLE_SELECTOR);
-      if (target && isVisible(target) && !target.closest('#player-overlay')) {
+      if (target && isVisible(target) && !target.closest('#video-player-overlay')) {
         setFocus(target, { scroll: false });
       }
     }, { passive: true });
@@ -493,7 +570,7 @@ window.CineFluxTV = (function () {
     // Keep TV focus valid whenever modals open/close or remote sync refreshes catalog
     const observer = new MutationObserver(() => {
       syncSidebarAccountLabel();
-      const player = document.getElementById('player-overlay');
+      const player = document.getElementById('video-player-overlay');
       document.body.classList.toggle('player-active', Boolean(player && !player.hidden));
     });
     observer.observe(document.body, { attributes: true, subtree: true, attributeFilter: ['hidden'] });

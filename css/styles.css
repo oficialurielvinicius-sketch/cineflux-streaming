@@ -3267,6 +3267,19 @@ body.is-smart-tv .player-subtitle-box.sub-lg { font-size: 20px; }
 .player-mini-upload:hover {
   background: rgba(245, 158, 11, 0.2);
 }
+.player-sub-toggle-btn {
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  transition: background 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+.player-sub-toggle-btn.is-on {
+  background: rgba(34, 197, 94, 0.2) !important;
+  border-color: rgba(74, 222, 128, 0.65) !important;
+  color: #bbf7d0 !important;
+}
+.player-sub-toggle-btn:not(.is-on) {
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: #cbd5e1 !important;
+}
 
 /* Mandatory Registration & Per-CPF 7-Day Trial Styles */
 .auth-gate-banner {
