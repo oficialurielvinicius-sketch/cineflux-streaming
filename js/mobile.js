@@ -77,6 +77,7 @@
     const versionBadge = installedVer
       ? `Sua versão: v${installedVer} → Nova: v${latestVer}`
       : `Nova versão disponível: v${latestVer}`;
+    const whatsUpdateUrl = `https://wa.me/?text=${encodeURIComponent(`🚀 Atualizar CINEFLUX para v${latestVer}:\n${installPageUrl}`)}`;
 
     overlay.innerHTML = `
       <div class="mobile-update-card">
@@ -85,19 +86,54 @@
         <span class="update-ver-pill">${versionBadge}</span>
         <p class="update-card-notes">${String(notes).replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>
         <p class="update-safe-tip">✅ Não precisa desinstalar — instale por cima para atualizar mantendo seus filmes e sua conta salvos.</p>
+        ${isLegacyV20 ? `
+          <div class="update-legacy-box">
+            <strong>Como atualizar da v2.0.0 para v${latestVer}:</strong>
+            <p>A versão antiga (v2.0.0) bloqueia download direto aqui dentro. Abra o link abaixo no <strong>Google Chrome</strong> do celular (a partir da v2.1.0 o download direto funciona com 1 toque!):</p>
+            <input id="update-link-readonly" type="text" class="text-input" value="${installPageUrl}" readonly style="font-size:0.78rem; text-align:center;">
+          </div>
+        ` : ''}
         <div class="update-card-actions">
-          <a id="btn-update-download-apk" href="${apkUrl}" class="btn btn-primary" style="width:100%;">⬇ Baixar Atualização v${latestVer}${sizeText}</a>
-          <button id="btn-update-copy-link" type="button" class="btn btn-glass btn-sm" style="width:100%;">📋 Copiar Link (Abrir no Chrome)</button>
+          ${isLegacyV20
+            ? `<button id="btn-update-copy-link" type="button" class="btn btn-primary" style="width:100%;">📋 Copiar Link e Abrir no Chrome</button>
+               <a id="btn-update-whats-self" href="${whatsUpdateUrl}" class="btn btn-glass btn-sm" style="width:100%;">💬 Enviar Link p/ Mim no WhatsApp</a>`
+            : `<a id="btn-update-download-apk" href="${apkUrl}" class="btn btn-primary" style="width:100%;">⬇ Baixar Atualização v${latestVer}${sizeText}</a>
+               <button id="btn-update-copy-link" type="button" class="btn btn-glass btn-sm" style="width:100%;">📋 Copiar Link (Abrir no Chrome)</button>`
+          }
           ${!mandatory ? '<button id="btn-update-later" type="button" class="btn btn-ghost-sm" style="width:100%;">Lembrar depois</button>' : ''}
         </div>
-        ${isLegacyV20 ? `<p class="update-legacy-hint">Dica na v2.0.0: se o download não iniciar direto aqui, toque em <strong>Copiar Link</strong> e abra no Chrome (${installPageUrl}). A partir da v2.1.0 o download direto funciona com 1 toque!</p>` : ''}
       </div>
     `;
     overlay.hidden = false;
 
+    const copyLinkReliably = (text) => {
+      try {
+        const inp = overlay.querySelector('#update-link-readonly');
+        if (inp) {
+          inp.focus();
+          inp.select();
+          inp.setSelectionRange(0, text.length);
+          document.execCommand('copy');
+        } else {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.focus();
+          ta.select();
+          document.execCommand('copy');
+          ta.remove();
+        }
+      } catch {}
+      navigator.clipboard?.writeText(text).catch(() => {});
+    };
+
     overlay.querySelector('#btn-update-copy-link')?.addEventListener('click', () => {
-      navigator.clipboard?.writeText(installPageUrl).catch(() => {});
-      window.CineFluxToast?.('📋 Link copiado! Cole no Chrome para baixar a v' + latestVer);
+      copyLinkReliably(installPageUrl);
+      const btn = overlay.querySelector('#btn-update-copy-link');
+      if (btn) btn.textContent = '✅ Link Copiado! Abra o Chrome e cole';
+      window.CineFluxToast?.('✅ Link copiado! Abra o Google Chrome do celular e cole na barra de endereço.');
     });
     overlay.querySelector('#btn-update-later')?.addEventListener('click', () => {
       sessionStorage.setItem('cineflux_update_dismissed', alertSig);

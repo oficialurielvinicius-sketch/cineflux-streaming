@@ -580,3 +580,24 @@ body.is-mobile-app .carousel-arrow {
   line-height: 1.45;
   margin: 2px 0 0;
 }
+.update-legacy-box {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+}
+.update-legacy-box strong {
+  font-size: 0.78rem;
+  color: #fde68a;
+}
+.update-legacy-box p {
+  margin: 0;
+  font-size: 0.73rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
