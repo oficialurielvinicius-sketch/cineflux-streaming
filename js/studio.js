@@ -219,6 +219,8 @@ window.CineFluxStudio = (function () {
     dom.videoUrl = document.getElementById('media-video-url');
     dom.videoFile = document.getElementById('media-video-file');
     dom.mp4Preset = document.getElementById('media-mp4-preset');
+    dom.btnPickCloudVideo = document.getElementById('btn-pick-cloud-video');
+    dom.cloudPicker = document.getElementById('studio-cloud-picker');
     dom.transcodeBox = document.getElementById('studio-transcode-box');
     dom.transcodeLabel = document.getElementById('studio-transcode-label');
     dom.transcodePct = document.getElementById('studio-transcode-pct');
@@ -659,7 +661,10 @@ window.CineFluxStudio = (function () {
           <input type="text" class="text-input" data-ep-field="title" value="${ep.title.replace(/"/g, '&quot;')}" placeholder="Nome do episódio">
           <input type="text" class="text-input" data-ep-field="duration" value="${ep.duration.replace(/"/g, '&quot;')}" placeholder="Duração (ex: 48 min)">
         </div>
-        <input type="text" class="text-input" data-ep-field="videoUrl" value="${(ep.videoUrl || '').replace(/"/g, '&quot;')}" placeholder="Link do Google Drive, MP4 ou YouTube (opcional)">
+        <div class="ep-url-row">
+          <input type="text" class="text-input" data-ep-field="videoUrl" value="${(ep.videoUrl || '').replace(/"/g, '&quot;')}" placeholder="Link da Nuvem Backblaze B2, b2://arquivo.mp4 ou MP4 direto">
+          <button type="button" class="btn btn-glass btn-sm ep-cloud-pick-btn" data-pick-ep-cloud="${idx}" title="Escolher vídeo já enviado na Backblaze B2">☁️ Nuvem</button>
+        </div>
         <input type="text" class="text-input" data-ep-field="synopsis" value="${(ep.synopsis || '').replace(/"/g, '&quot;')}" placeholder="Sinopse curta do episódio">
       </div>
     `).join('');
@@ -734,6 +739,7 @@ window.CineFluxStudio = (function () {
     if (dom.legalTerms) dom.legalTerms.checked = false;
     if (dom.legalBox) dom.legalBox.classList.remove('is-error');
     dom.videoFileHint.textContent = '';
+    if (dom.cloudPicker) dom.cloudPicker.hidden = true;
     if (dom.transcodeBox) dom.transcodeBox.hidden = true;
     if (dom.transcodeFill) dom.transcodeFill.style.width = '0%';
     dom.formError.hidden = true;
@@ -1055,13 +1061,26 @@ window.CineFluxStudio = (function () {
     state.customTitles = state.customTitles.filter((t) => t.id !== id);
     removeLocalSecretFor(id);
     delete sessionBlobUrls[id];
-    if (target.videoUrl && String(target.videoUrl).startsWith('/media/vid-')) {
+    const deleteMediaUrls = new Set();
+    if (target.videoUrl && (String(target.videoUrl).startsWith('/media/vid-') || String(target.videoUrl).startsWith('/api/cloud-video?key='))) {
+      deleteMediaUrls.add(target.videoUrl);
+    }
+    if (Array.isArray(target.seasons)) {
+      target.seasons.forEach((s) => {
+        (s.episodes || []).forEach((ep) => {
+          if (ep && ep.videoUrl && (String(ep.videoUrl).startsWith('/media/vid-') || String(ep.videoUrl).startsWith('/api/cloud-video?key='))) {
+            deleteMediaUrls.add(ep.videoUrl);
+          }
+        });
+      });
+    }
+    deleteMediaUrls.forEach((mUrl) => {
       fetch('/api/delete-media', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mediaUrl: target.videoUrl })
+        body: JSON.stringify({ mediaUrl: mUrl })
       }).catch(() => {});
-    }
+    });
     if (state.editingId === id) resetForm();
 
     saveCustomTitles();
@@ -1309,6 +1328,89 @@ window.CineFluxStudio = (function () {
       }
     });
 
+    // One-Click Private Cloud Video Picker (Backblaze B2 Bucket) — works for Movies AND Series Episodes!
+    let cloudPickerTargetEpIdx = null;
+    async function openCloudVideoPicker(epIdx = null) {
+      if (!dom.cloudPicker) return;
+      cloudPickerTargetEpIdx = epIdx;
+      dom.cloudPicker.hidden = false;
+      dom.cloudPicker.innerHTML = '<div class="cloud-picker-loading">☁️ Carregando vídeos do seu servidor privado Backblaze B2...</div>';
+      try {
+        const r = await fetch('/api/cloud-files', { cache: 'no-store' });
+        const data = await r.json();
+        if (!data || !data.ok) {
+          dom.cloudPicker.innerHTML = '<div class="cloud-picker-empty">⚠ Servidor de nuvem Backblaze B2 não encontrado.</div>';
+          return;
+        }
+        const usedPct = Math.min(100, Math.round((data.totalMB / 10240) * 100));
+        const targetLabel = epIdx === null ? 'Filme / Principal' : `Episódio ${epIdx + 1}`;
+        const listHtml = data.files.length
+          ? data.files.map((f) => `
+              <button type="button" class="cloud-file-row" data-pick-cloud-url="${f.playUrl.replace(/"/g, '&quot;')}" data-pick-cloud-name="${f.key.replace(/"/g, '&quot;')}">
+                <span class="cloud-file-name">🎬 ${f.key}</span>
+                <span class="cloud-file-meta">${f.sizeMB} MB · ▶ Selecionar</span>
+              </button>
+            `).join('')
+          : `<div class="cloud-picker-empty">Nenhum vídeo MP4 ainda na pasta <strong>${data.bucket}</strong>.<br>Suba um MP4 pelo botão <strong>🎥 Enviar vídeo</strong> acima ou arraste direto na sua conta Backblaze B2 e clique em <strong>🔄 Atualizar</strong>.</div>`;
+
+        dom.cloudPicker.innerHTML = `
+          <div class="cloud-picker-head">
+            <div>
+              <strong>☁️ Nuvem Privada: ${data.bucket}</strong>
+              <span>Selecionando para: <b>${targetLabel}</b> · ${data.totalMB} MB / 10 GB grátis (${usedPct}%)</span>
+            </div>
+            <div style="display:flex; gap:6px;">
+              <button type="button" class="btn btn-glass btn-sm" data-refresh-cloud-picker="1">🔄 Atualizar</button>
+              <button type="button" class="btn btn-ghost-sm" data-close-cloud-picker="1">✕</button>
+            </div>
+          </div>
+          <div class="cloud-picker-list">${listHtml}</div>
+        `;
+        if (epIdx !== null) {
+          dom.cloudPicker.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      } catch {
+        dom.cloudPicker.innerHTML = '<div class="cloud-picker-empty">⚠ Não foi possível listar os vídeos da nuvem agora.</div>';
+      }
+    }
+
+    dom.btnPickCloudVideo?.addEventListener('click', () => {
+      if (dom.cloudPicker && !dom.cloudPicker.hidden && cloudPickerTargetEpIdx === null) {
+        dom.cloudPicker.hidden = true;
+      } else {
+        openCloudVideoPicker(null);
+      }
+    });
+
+    dom.cloudPicker?.addEventListener('click', (e) => {
+      if (e.target.closest('[data-close-cloud-picker]')) {
+        dom.cloudPicker.hidden = true;
+        return;
+      }
+      if (e.target.closest('[data-refresh-cloud-picker]')) {
+        openCloudVideoPicker(cloudPickerTargetEpIdx);
+        return;
+      }
+      const pick = e.target.closest('[data-pick-cloud-url]');
+      if (!pick) return;
+      const playUrl = pick.dataset.pickCloudUrl;
+      const fname = pick.dataset.pickCloudName;
+      if (cloudPickerTargetEpIdx !== null) {
+        const row = dom.episodesBuilderList.querySelector(`.ep-builder-row[data-ep-idx="${cloudPickerTargetEpIdx}"]`);
+        const input = row && row.querySelector('[data-ep-field="videoUrl"]');
+        if (input) {
+          input.value = playUrl;
+          syncEpisodesFromInputs();
+          window.CineFluxToast?.(`☁️ Episódio ${cloudPickerTargetEpIdx + 1} conectado a "${fname}" (100% Apenas Play)!`);
+        }
+      } else {
+        dom.videoUrl.value = playUrl;
+        dom.videoFileHint.innerHTML = `✅ Conectado à Nuvem Privada Backblaze B2: <strong>${fname}</strong> · 100% Apenas Play (Download bloqueado)!`;
+        window.CineFluxToast?.(`☁️ Vídeo "${fname}" selecionado (100% Apenas Play)!`);
+      }
+      dom.cloudPicker.hidden = true;
+    });
+
     // Video File Upload + Automatic Server-Side Lightweight MP4 Conversion (H.264 + AAC + Zero Metadata)
     const fmtMB = (bytes) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
     dom.videoFile.addEventListener('change', () => {
@@ -1364,9 +1466,11 @@ window.CineFluxStudio = (function () {
         }
 
         if (dom.transcodeLabel) {
-          dom.transcodeLabel.textContent = res.ffmpegAvailable
-            ? `⚙️ Convertendo e comprimindo para MP4 leve (${preset} H.264 · sem metadados)...`
-            : '⏳ Salvando vídeo no servidor...';
+          dom.transcodeLabel.textContent = preset === 'direct'
+            ? '☁️ Otimizando início rápido (sem metadados) e salvando na Nuvem Privada Backblaze B2...'
+            : res.ffmpegAvailable
+              ? `⚙️ Convertendo para MP4 leve (${preset} H.264 · sem metadados) e salvando na Nuvem...`
+              : '⏳ Salvando vídeo no servidor...';
         }
         if (dom.transcodePct) dom.transcodePct.textContent = '5%';
         if (dom.transcodeFill) dom.transcodeFill.style.width = '5%';
@@ -1387,12 +1491,15 @@ window.CineFluxStudio = (function () {
               const savedText = job.savedPercent > 0
                 ? ` (-${job.savedPercent}% mais leve!)`
                 : ' (otimizado p/ streaming)';
-              dom.videoFileHint.innerHTML = job.converted
-                ? `✅ MP4 leve pronto: <strong>${fmtMB(job.originalSize)} → ${fmtMB(job.finalSize)}${savedText}</strong> · <a href="${job.mediaUrl}" download="filme-leve.mp4" style="color:#fde047; font-weight:700; text-decoration:underline;">⬇ Baixar MP4 para subir no Google Drive</a>`
-                : `✅ Vídeo salvo (${fmtMB(job.finalSize)}) · Link preenchido!`;
-              if (dom.transcodeLabel) dom.transcodeLabel.textContent = '✅ Conversão para MP4 concluída!';
+              const isCloudPrivate = String(job.mediaUrl || '').startsWith('/api/cloud-video');
+              dom.videoFileHint.innerHTML = isCloudPrivate
+                ? `✅ Salvo na <strong>Nuvem Privada Backblaze B2</strong> (${fmtMB(job.finalSize)}) · 100% Apenas Play (Download bloqueado)!`
+                : job.converted
+                  ? `✅ MP4 leve pronto: <strong>${fmtMB(job.originalSize)} → ${fmtMB(job.finalSize)}${savedText}</strong> · Link preenchido!`
+                  : `✅ Vídeo salvo (${fmtMB(job.finalSize)}) · Link preenchido!`;
+              if (dom.transcodeLabel) dom.transcodeLabel.textContent = isCloudPrivate ? '✅ Vídeo salvo na Nuvem Permanente (100% Apenas Play)!' : '✅ Conversão para MP4 concluída!';
               refreshVideoServerInfo();
-              window.CineFluxToast?.('🎬 Vídeo convertido para MP4 leve e salvo no servidor!');
+              window.CineFluxToast?.(isCloudPrivate ? '☁️ Vídeo salvo na sua Nuvem Backblaze B2 (100% Apenas Play)!' : '🎬 Vídeo convertido para MP4 leve e salvo no servidor!');
             } else if (job.status === 'error') {
               clearInterval(poll);
               if (dom.btnSubmit) dom.btnSubmit.disabled = false;
@@ -1426,6 +1533,11 @@ window.CineFluxStudio = (function () {
     });
 
     dom.episodesBuilderList.addEventListener('click', (e) => {
+      const cloudBtn = e.target.closest('[data-pick-ep-cloud]');
+      if (cloudBtn) {
+        openCloudVideoPicker(parseInt(cloudBtn.dataset.pickEpCloud, 10));
+        return;
+      }
       const del = e.target.closest('[data-del-ep]');
       if (!del) return;
       syncEpisodesFromInputs();

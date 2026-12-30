@@ -244,10 +244,16 @@ function isCloudS3Enabled() {
   return Boolean(S3_CONFIG.endpoint && S3_CONFIG.bucket && S3_CONFIG.accessKeyId && S3_CONFIG.secretAccessKey);
 }
 
-function buildS3SigV4Headers(method, objectKey, extraHeaders = {}, payloadHash = 'UNSIGNED-PAYLOAD') {
+function encodeS3Segment(seg) {
+  return encodeURIComponent(String(seg || '')).replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+}
+
+function buildS3SigV4Headers(method, objectKey, extraHeaders = {}, payloadHash = 'UNSIGNED-PAYLOAD', queryString = '') {
   const ep = new URL(S3_CONFIG.endpoint.startsWith('http') ? S3_CONFIG.endpoint : `https://${S3_CONFIG.endpoint}`);
   const cleanKey = String(objectKey || '').replace(/^\/+/, '');
-  const canonicalUri = `/${encodeURIComponent(S3_CONFIG.bucket)}/${cleanKey.split('/').map(encodeURIComponent).join('/')}`;
+  const canonicalUri = cleanKey
+    ? `/${encodeS3Segment(S3_CONFIG.bucket)}/${cleanKey.split('/').map(encodeS3Segment).join('/')}`
+    : `/${encodeS3Segment(S3_CONFIG.bucket)}`;
   const now = new Date();
   const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
   const dateStamp = amzDate.slice(0, 8);
@@ -264,7 +270,7 @@ function buildS3SigV4Headers(method, objectKey, extraHeaders = {}, payloadHash =
   const sortedKeys = Object.keys(merged).sort();
   const canonicalHeaders = sortedKeys.map((k) => `${k}:${merged[k].trim()}\n`).join('');
   const signedHeaders = sortedKeys.join(';');
-  const canonicalRequest = `${method}\n${canonicalUri}\n\n${canonicalHeaders}\n${signedHeaders}\n${payloadHash}`;
+  const canonicalRequest = `${method}\n${canonicalUri}\n${queryString}\n${canonicalHeaders}\n${signedHeaders}\n${payloadHash}`;
   const hashHex = (v) => crypto.createHash('sha256').update(v).digest('hex');
   const hmac = (k, v) => crypto.createHmac('sha256', k).update(v).digest();
 
@@ -279,11 +285,100 @@ function buildS3SigV4Headers(method, objectKey, extraHeaders = {}, payloadHash =
   return {
     ep,
     canonicalUri,
+    requestPath: queryString ? `${canonicalUri}?${queryString}` : canonicalUri,
     headers: {
       ...merged,
       Authorization: `AWS4-HMAC-SHA256 Credential=${S3_CONFIG.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`
     }
   };
+}
+
+function decodeXmlEntities(str) {
+  return String(str || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'");
+}
+
+// List videos already stored in the private Backblaze B2 / S3 / R2 bucket (1-click picker in Studio!)
+async function listCloudS3Videos() {
+  if (!isCloudS3Enabled()) return { ok: false, files: [], totalBytes: 0, bucket: '' };
+  const https = require('https');
+  const emptySha = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+  const signed = buildS3SigV4Headers('GET', '', {}, emptySha, 'list-type=2');
+
+  const xml = await new Promise((resolve, reject) => {
+    const req = https.request({
+      hostname: signed.ep.hostname,
+      port: signed.ep.port || 443,
+      path: signed.requestPath,
+      method: 'GET',
+      headers: signed.headers
+    }, (res) => {
+      let body = '';
+      res.on('data', (c) => { body += c.toString('utf8'); });
+      res.on('end', () => {
+        if (res.statusCode >= 200 && res.statusCode < 300) resolve(body);
+        else reject(new Error(`S3 ListObjects falhou (${res.statusCode})`));
+      });
+    });
+    req.on('error', reject);
+    req.end();
+  });
+
+  const files = [];
+  let totalBytes = 0;
+  const blocks = xml.match(/<Contents>[\s\S]*?<\/Contents>/g) || [];
+  for (const b of blocks) {
+    const km = b.match(/<Key>([\s\S]*?)<\/Key>/);
+    const sm = b.match(/<Size>(\d+)<\/Size>/);
+    const lm = b.match(/<LastModified>([\s\S]*?)<\/LastModified>/);
+    if (!km) continue;
+    const key = decodeXmlEntities(km[1].trim());
+    const size = sm ? Number(sm[1]) : 0;
+    totalBytes += size;
+    if (!/\.(mp4|m4v|webm|mov|m3u8|mkv)$/i.test(key)) continue;
+    files.push({
+      key,
+      size,
+      sizeMB: Number((size / (1024 * 1024)).toFixed(1)),
+      lastModified: lm ? lm[1].trim() : '',
+      playUrl: S3_CONFIG.publicUrl ? `${S3_CONFIG.publicUrl}/${key}` : `/api/cloud-video?key=${encodeURIComponent(key)}`
+    });
+  }
+  files.sort((a, b) => String(b.lastModified).localeCompare(String(a.lastModified)));
+  return {
+    ok: true,
+    bucket: S3_CONFIG.bucket,
+    files,
+    totalBytes,
+    totalMB: Number((totalBytes / (1024 * 1024)).toFixed(1))
+  };
+}
+
+// Delete an object from private Backblaze B2 / S3 / R2 bucket when a movie is deleted
+async function deleteCloudS3Video(objectKey) {
+  if (!isCloudS3Enabled() || !objectKey) return false;
+  const https = require('https');
+  const emptySha = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+  const signed = buildS3SigV4Headers('DELETE', objectKey, {}, emptySha);
+  await new Promise((resolve) => {
+    const req = https.request({
+      hostname: signed.ep.hostname,
+      port: signed.ep.port || 443,
+      path: signed.canonicalUri,
+      method: 'DELETE',
+      headers: signed.headers
+    }, (res) => {
+      res.resume();
+      res.on('end', resolve);
+    });
+    req.on('error', resolve);
+    req.end();
+  });
+  return true;
 }
 
 // Zero-dependency AWS SigV4 streaming PUT uploader (Cloudflare R2, Backblaze B2 Private/Public & AWS S3!)
@@ -453,6 +548,9 @@ function startMp4TranscodeJob(tmpPath, origSize, preset = '720p') {
     return job;
   }
 
+  // Fast Direct Pass-Through for already-converted MP4s (strips metadata + faststart in ~2s, zero CPU bottleneck!)
+  const isDirectPass = preset === 'direct';
+
   // Pick high-clarity streaming MP4 (H.264 + AAC + faststart + strip ALL personal metadata!)
   const profiles = {
     '480p': { scale: "scale='min(854,iw)':-2", crf: '25', ab: '128k' },
@@ -461,21 +559,32 @@ function startMp4TranscodeJob(tmpPath, origSize, preset = '720p') {
   };
   const cfg = profiles[preset] || profiles['720p'];
 
-  const args = [
-    '-y',
-    '-i', tmpPath,
-    '-map_metadata', '-1', // Strip ALL camera/GPS/OS/author metadata for extreme anonymity!
-    '-vf', cfg.scale,
-    '-c:v', 'libx264',
-    '-preset', 'veryfast',
-    '-crf', cfg.crf,
-    '-pix_fmt', 'yuv420p',
-    '-c:a', 'aac',
-    '-b:a', cfg.ab,
-    '-ac', '2',
-    '-movflags', '+faststart', // Instant seek/streaming start on mobile & web
-    outPath
-  ];
+  const args = isDirectPass
+    ? [
+        '-y',
+        '-i', tmpPath,
+        '-map', '0:v:0',
+        '-map', '0:a:0?',
+        '-map_metadata', '-1', // Strip ALL camera/GPS/OS/author metadata for extreme anonymity!
+        '-c', 'copy',
+        '-movflags', '+faststart', // Instant seek/streaming start on mobile & web
+        outPath
+      ]
+    : [
+        '-y',
+        '-i', tmpPath,
+        '-map_metadata', '-1', // Strip ALL camera/GPS/OS/author metadata for extreme anonymity!
+        '-vf', cfg.scale,
+        '-c:v', 'libx264',
+        '-preset', 'veryfast',
+        '-crf', cfg.crf,
+        '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac',
+        '-b:a', cfg.ab,
+        '-ac', '2',
+        '-movflags', '+faststart', // Instant seek/streaming start on mobile & web
+        outPath
+      ];
 
   const proc = spawn(FFMPEG_BIN, args, { windowsHide: true });
   let totalSec = 0;
@@ -1225,19 +1334,36 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { ok: true, job });
   }
 
-  // 5f. Delete Uploaded MP4 Media File when Movie is Deleted (frees disk space)
+  // 5f. Delete Uploaded MP4 Media File when Movie is Deleted (frees local disk AND Backblaze B2 space!)
   if (pathname === '/api/delete-media' && req.method === 'POST') {
     try {
       const body = await readJsonBody(req, 32 * 1024);
-      const mUrl = String(body.mediaUrl || '');
-      const match = mUrl.match(/^\/media\/(vid-[a-f0-9]+\.mp4)$/);
-      if (match) {
-        const target = path.join(MEDIA_DIR, match[1]);
+      const mUrl = String(body.mediaUrl || '').trim();
+      const localMatch = mUrl.match(/^\/media\/(vid-[a-f0-9]+\.mp4)$/);
+      if (localMatch) {
+        const target = path.join(MEDIA_DIR, localMatch[1]);
         if (fs.existsSync(target)) fs.unlinkSync(target);
+      }
+      const cloudMatch = mUrl.match(/^\/api\/cloud-video\?key=(.+)$/);
+      if (cloudMatch && isCloudS3Enabled()) {
+        const key = decodeURIComponent(cloudMatch[1]);
+        if (key && !key.includes('..')) {
+          await deleteCloudS3Video(key);
+        }
       }
       return sendJson(res, 200, { ok: true });
     } catch {
       return sendJson(res, 200, { ok: false });
+    }
+  }
+
+  // 5f2. List Videos in Private Backblaze B2 / S3 Cloud Bucket (for 1-click picker in Studio)
+  if (pathname === '/api/cloud-files' && req.method === 'GET') {
+    try {
+      const listing = await listCloudS3Videos();
+      return sendJson(res, 200, listing);
+    } catch (err) {
+      return sendJson(res, 500, { ok: false, files: [], error: err.message });
     }
   }
 

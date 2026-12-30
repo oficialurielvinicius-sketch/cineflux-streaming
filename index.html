@@ -711,23 +711,26 @@
               </div>
             </div>
 
-            <!-- Video Source (Google Drive / MP4 Auto-Converter Server / Direct Link / YouTube) -->
+            <!-- Video Source (Backblaze B2 Private Cloud / MP4 Upload / Direct Link / HLS / YouTube) -->
             <div class="studio-media-box">
               <div class="form-field">
-                <label for="media-video-url">Link do Filme / Série (MP4 direto, Cloudflare R2, .m3u8 HLS, Embed, YouTube ou Google Drive)</label>
-                <input id="media-video-url" type="text" class="text-input" placeholder="https://...r2.dev/filme.mp4, link .m3u8, Embed, YouTube ou Google Drive">
+                <label for="media-video-url">Link do Filme / Série (Nuvem Privada Backblaze B2, MP4 direto, .m3u8 HLS ou YouTube)</label>
+                <input id="media-video-url" type="text" class="text-input" placeholder="Clique em 'Escolher Vídeo na Nuvem' abaixo, envie um MP4 ou cole b2://arquivo.mp4">
               </div>
               <div class="studio-video-upload-controls">
+                <button id="btn-pick-cloud-video" class="btn btn-glass btn-sm studio-cloud-btn" type="button">☁️ Escolher Vídeo na Nuvem (Backblaze B2)</button>
                 <label class="file-upload-pill">
-                  <span>🎥 Enviar vídeo e converter para MP4 leve (.MKV, .MOV, .AVI, .MP4...)</span>
+                  <span>🎥 Enviar vídeo do PC/Celular para a Nuvem</span>
                   <input id="media-video-file" type="file" accept="video/*,.mkv,.avi,.mov,.flv,.wmv,.ts,.webm,.mp4,.m4v" hidden>
                 </label>
-                <select id="media-mp4-preset" class="filter-select studio-preset-select" title="Qualidade de compressão do MP4">
-                  <option value="720p" selected>⚡ MP4 Leve 720p (Recomendado)</option>
-                  <option value="480p">📱 MP4 Ultra Leve 480p (4G)</option>
-                  <option value="1080p">🎬 MP4 HD 1080p Otimizado</option>
+                <select id="media-mp4-preset" class="filter-select studio-preset-select" title="Modo de envio do vídeo">
+                  <option value="direct" selected>⚡ Envio Direto (Já é MP4 — Instantâneo!)</option>
+                  <option value="720p">🎬 Converter p/ MP4 Leve 720p</option>
+                  <option value="480p">📱 Converter p/ MP4 Ultra Leve 480p</option>
+                  <option value="1080p">📺 Converter p/ MP4 HD 1080p</option>
                 </select>
               </div>
+              <div id="studio-cloud-picker" class="studio-cloud-picker" hidden></div>
               <div id="studio-transcode-box" class="studio-transcode-box" hidden>
                 <div class="studio-transcode-head">
                   <span id="studio-transcode-label">Enviando vídeo...</span>

@@ -3072,6 +3072,96 @@ input:-webkit-autofill:focus {
   color: #86efac;
 }
 
+.studio-cloud-btn {
+  border-color: rgba(56, 189, 248, 0.45) !important;
+  background: rgba(14, 165, 233, 0.14) !important;
+  color: #e0f2fe !important;
+}
+.studio-cloud-btn:hover {
+  background: rgba(14, 165, 233, 0.24) !important;
+}
+.studio-cloud-picker {
+  margin-top: 10px;
+  border-radius: 11px;
+  background: rgba(12, 16, 28, 0.96);
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  overflow: hidden;
+}
+.cloud-picker-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: rgba(14, 165, 233, 0.1);
+  border-bottom: 1px solid rgba(56, 189, 248, 0.22);
+}
+.cloud-picker-head strong {
+  display: block;
+  font-size: 0.82rem;
+  color: #e0f2fe;
+}
+.cloud-picker-head span {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+.cloud-picker-list {
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.cloud-file-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  color: #f4f4f8;
+  text-align: left;
+  cursor: pointer;
+  font-size: 0.8rem;
+}
+.cloud-file-row:hover {
+  background: rgba(56, 189, 248, 0.14);
+}
+.cloud-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.cloud-file-meta {
+  flex-shrink: 0;
+  font-size: 0.73rem;
+  color: #7dd3fc;
+  font-weight: 700;
+}
+.cloud-picker-loading,
+.cloud-picker-empty {
+  padding: 14px 12px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+.ep-url-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.ep-url-row .text-input {
+  flex: 1;
+}
+.ep-cloud-pick-btn {
+  flex-shrink: 0;
+  border-color: rgba(56, 189, 248, 0.4) !important;
+  color: #bae6fd !important;
+}
+
 /* Mandatory Copyright & Uploader Responsibility Agreement Box */
 .studio-legal-box {
   padding: 13px 14px;
