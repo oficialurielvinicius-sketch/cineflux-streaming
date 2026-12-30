@@ -3179,34 +3179,45 @@ input:-webkit-autofill:focus {
 .player-subtitle-box {
   position: absolute;
   left: 50%;
-  bottom: 92px;
+  bottom: 84px;
   transform: translateX(-50%);
   z-index: 25;
-  max-width: min(86%, 920px);
+  max-width: min(76%, 760px);
   text-align: center;
   pointer-events: none;
   font-family: var(--font-body);
-  font-weight: 700;
-  color: #ffffff;
-  line-height: 1.35;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.96);
+  line-height: 1.32;
+  letter-spacing: 0.01em;
   text-shadow:
-    0 2px 6px rgba(0, 0, 0, 0.96),
-    0 0 3px rgba(0, 0, 0, 0.98),
+    0 1px 4px rgba(0, 0, 0, 0.98),
+    0 0 2px rgba(0, 0, 0, 0.98),
     1px 1px 2px #000,
     -1px -1px 2px #000;
-  transition: bottom 180ms ease;
+  transition: bottom 200ms ease;
+}
+.player-stage.controls-hidden .player-subtitle-box {
+  bottom: 24px;
 }
 .player-subtitle-box:not(:empty) {
-  background: rgba(0, 0, 0, 0.62);
-  padding: 6px 16px;
-  border-radius: 8px;
-  backdrop-filter: blur(2px);
+  background: rgba(0, 0, 0, 0.34);
+  padding: 3px 10px;
+  border-radius: 6px;
 }
-.player-subtitle-box.sub-sm { font-size: clamp(0.88rem, 1.5vw, 1.05rem); }
-.player-subtitle-box.sub-md { font-size: clamp(1.08rem, 2.1vw, 1.48rem); }
-.player-subtitle-box.sub-lg { font-size: clamp(1.32rem, 2.8vw, 1.95rem); }
-body.is-smart-tv .player-subtitle-box.sub-md { font-size: 2.1rem; bottom: 112px; }
-body.is-smart-tv .player-subtitle-box.sub-lg { font-size: 2.65rem; bottom: 112px; }
+.player-subtitle-box.sub-sm { font-size: clamp(0.78rem, 1.25vw, 0.9rem); }
+.player-subtitle-box.sub-md { font-size: clamp(0.92rem, 1.55vw, 1.12rem); }
+.player-subtitle-box.sub-lg { font-size: clamp(1.1rem, 2vw, 1.42rem); }
+body.is-smart-tv .player-subtitle-box {
+  max-width: 72%;
+  bottom: 66px;
+}
+body.is-smart-tv .player-stage.controls-hidden .player-subtitle-box {
+  bottom: 18px;
+}
+body.is-smart-tv .player-subtitle-box.sub-sm { font-size: 13px; }
+body.is-smart-tv .player-subtitle-box.sub-md { font-size: 16px; }
+body.is-smart-tv .player-subtitle-box.sub-lg { font-size: 20px; }
 .player-sub-tools {
   margin-top: 8px;
   padding-top: 8px;
