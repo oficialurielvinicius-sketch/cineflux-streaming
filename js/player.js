@@ -27,6 +27,7 @@ window.CineFluxPlayer = (function () {
     nextDismissed: false,
     isLandscapeForced: false,
     activeGdriveId: '',
+    hlsInstance: null,
     gdriveRemux: null, // { id, durationSec, offsetSec, compat, sid, seekTimer, hevcCheckTimer }
     onProgressSave: null,
     onClose: null
@@ -538,8 +539,16 @@ window.CineFluxPlayer = (function () {
     return null;
   }
 
-  function openEmbedIframe(embedUrl, title, badgeLabel = '') {
+  function destroyHls() {
+    if (state.hlsInstance) {
+      try { state.hlsInstance.destroy(); } catch {}
+      state.hlsInstance = null;
+    }
+  }
+
+  function openEmbedIframe(embedUrl, title, badgeLabel = '', hideDrivePopout = false) {
     if (!dom.ytFrameWrap) return false;
+    destroyHls();
     state.isYoutubeMode = true;
     state.isFallbackMode = false;
     if (state.gdriveRemux) {
@@ -556,7 +565,8 @@ window.CineFluxPlayer = (function () {
     dom.ytFrameWrap.hidden = false;
     if (badgeLabel && dom.audioBadge) dom.audioBadge.textContent = badgeLabel;
     const safeTitle = String(title || 'Vídeo').replace(/"/g, '&quot;');
-    dom.ytFrameWrap.innerHTML = `<iframe src="${embedUrl}" title="${safeTitle}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
+    const shield = hideDrivePopout ? '<div class="gdrive-popout-shield" aria-hidden="true"></div>' : '';
+    dom.ytFrameWrap.innerHTML = `<iframe src="${embedUrl}" title="${safeTitle}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>${shield}`;
     dom.stage.classList.remove('controls-hidden');
     return true;
   }
@@ -567,7 +577,8 @@ window.CineFluxPlayer = (function () {
     return openEmbedIframe(
       `https://drive.google.com/file/d/${encodeURIComponent(gdriveId)}/preview`,
       state.item ? state.item.title : 'Vídeo',
-      '☁ GOOGLE DRIVE'
+      '☁ GOOGLE DRIVE',
+      true
     );
   }
 
@@ -703,10 +714,11 @@ window.CineFluxPlayer = (function () {
   }
 
   function startVideoElement(srcUrl, seekStart, timeoutMs, isRemux) {
-    dom.video.src = srcUrl;
+    destroyHls();
     dom.video.playbackRate = state.speed;
     dom.video.volume = parseFloat(dom.volSlider.value) || 0.85;
 
+    const isHlsUrl = /\.m3u8(\?|$)/i.test(String(srcUrl || ''));
     let settled = false;
     const fallbackTimeout = setTimeout(() => {
       if (!settled && state.isOpen) {
@@ -773,7 +785,23 @@ window.CineFluxPlayer = (function () {
       startFallbackEngine(seekStart);
     };
 
-    dom.video.load();
+    if (isHlsUrl && window.Hls && window.Hls.isSupported()) {
+      const hls = new window.Hls({ enableWorker: true, lowLatencyMode: false });
+      state.hlsInstance = hls;
+      hls.loadSource(srcUrl);
+      hls.attachMedia(dom.video);
+      hls.on(window.Hls.Events.ERROR, (_, data) => {
+        if (data && data.fatal && !settled) {
+          settled = true;
+          clearTimeout(fallbackTimeout);
+          destroyHls();
+          startFallbackEngine(seekStart);
+        }
+      });
+    } else {
+      dom.video.src = srcUrl;
+      dom.video.load();
+    }
   }
 
   function close() {
@@ -782,6 +810,7 @@ window.CineFluxPlayer = (function () {
     state.isOpen = false;
     state.isYoutubeMode = false;
     state.fallbackPlaying = false;
+    destroyHls();
     if (state.gdriveRemux) {
       clearTimeout(state.gdriveRemux.seekTimer);
       clearTimeout(state.gdriveRemux.hevcCheckTimer);
@@ -1024,9 +1053,14 @@ window.CineFluxPlayer = (function () {
       }
     });
 
-    // Keyboard shortcuts while player is active
+    // Keyboard shortcuts while player is active (also blocks Ctrl+S save/download shortcut)
     document.addEventListener('keydown', (e) => {
       if (!state.isOpen) return;
+      if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
+        e.preventDefault();
+        window.CineFluxToast?.('🔒 Download desativado nesta plataforma — apenas reprodução online.');
+        return;
+      }
       if (e.key === 'Escape') {
         close();
         return;

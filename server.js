@@ -223,6 +223,80 @@ async function probeGdriveFile(fileId) {
   return info;
 }
 
+const S3_CONFIG = {
+  endpoint: (process.env.S3_ENDPOINT || process.env.R2_ENDPOINT || '').replace(/\/+$/, ''),
+  bucket: (process.env.S3_BUCKET || process.env.R2_BUCKET || '').trim(),
+  accessKeyId: (process.env.S3_ACCESS_KEY_ID || process.env.R2_ACCESS_KEY_ID || '').trim(),
+  secretAccessKey: (process.env.S3_SECRET_ACCESS_KEY || process.env.R2_SECRET_ACCESS_KEY || '').trim(),
+  publicUrl: (process.env.S3_PUBLIC_URL || process.env.R2_PUBLIC_URL || '').replace(/\/+$/, ''),
+  region: (process.env.S3_REGION || process.env.R2_REGION || 'auto').trim()
+};
+
+function isCloudS3Enabled() {
+  return Boolean(S3_CONFIG.endpoint && S3_CONFIG.bucket && S3_CONFIG.accessKeyId && S3_CONFIG.secretAccessKey && S3_CONFIG.publicUrl);
+}
+
+// Zero-dependency AWS SigV4 streaming PUT uploader (works with Cloudflare R2, Backblaze B2 & Amazon S3!)
+async function uploadFileToCloudS3(localFilePath, objectKey, contentType = 'video/mp4') {
+  const https = require('https');
+  const ep = new URL(S3_CONFIG.endpoint);
+  const canonicalUri = `/${encodeURIComponent(S3_CONFIG.bucket)}/${objectKey.split('/').map(encodeURIComponent).join('/')}`;
+  const now = new Date();
+  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
+  const dateStamp = amzDate.slice(0, 8);
+  const payloadHash = 'UNSIGNED-PAYLOAD';
+  const stat = fs.statSync(localFilePath);
+
+  const canonicalHeaders =
+    `content-disposition:inline\n` +
+    `content-type:${contentType}\n` +
+    `host:${ep.host}\n` +
+    `x-amz-content-sha256:${payloadHash}\n` +
+    `x-amz-date:${amzDate}\n`;
+  const signedHeaders = 'content-disposition;content-type;host;x-amz-content-sha256;x-amz-date';
+  const canonicalRequest = `PUT\n${canonicalUri}\n\n${canonicalHeaders}\n${signedHeaders}\n${payloadHash}`;
+  const hashHex = (v) => crypto.createHash('sha256').update(v).digest('hex');
+  const hmac = (k, v) => crypto.createHmac('sha256', k).update(v).digest();
+
+  const scope = `${dateStamp}/${S3_CONFIG.region}/s3/aws4_request`;
+  const stringToSign = `AWS4-HMAC-SHA256\n${amzDate}\n${scope}\n${hashHex(canonicalRequest)}`;
+  const kDate = hmac(`AWS4${S3_CONFIG.secretAccessKey}`, dateStamp);
+  const kRegion = hmac(kDate, S3_CONFIG.region);
+  const kService = hmac(kRegion, 's3');
+  const kSigning = hmac(kService, 'aws4_request');
+  const signature = crypto.createHmac('sha256', kSigning).update(stringToSign).digest('hex');
+  const authHeader = `AWS4-HMAC-SHA256 Credential=${S3_CONFIG.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+
+  await new Promise((resolve, reject) => {
+    const req = https.request({
+      hostname: ep.hostname,
+      port: ep.port || 443,
+      path: canonicalUri,
+      method: 'PUT',
+      headers: {
+        Host: ep.host,
+        'Content-Type': contentType,
+        'Content-Disposition': 'inline',
+        'Content-Length': stat.size,
+        'x-amz-content-sha256': payloadHash,
+        'x-amz-date': amzDate,
+        Authorization: authHeader
+      }
+    }, (res) => {
+      let body = '';
+      res.on('data', (c) => { body += c.toString('utf8'); });
+      res.on('end', () => {
+        if (res.statusCode >= 200 && res.statusCode < 300) resolve();
+        else reject(new Error(`Cloud S3/R2 PUT falhou (${res.statusCode}): ${body.slice(0, 200)}`));
+      });
+    });
+    req.on('error', reject);
+    fs.createReadStream(localFilePath).pipe(req);
+  });
+
+  return `${S3_CONFIG.publicUrl}/${objectKey}`;
+}
+
 function getMediaStorageStats() {
   let count = 0;
   let totalBytes = 0;
@@ -241,8 +315,13 @@ function getMediaStorageStats() {
   } catch {}
   return {
     ffmpegAvailable: Boolean(FFMPEG_BIN),
-    storageMode: process.env.RENDER_EXTERNAL_URL ? 'render-cloud-temp' : 'local-pc-disk',
-    mediaFolder: process.env.RENDER_EXTERNAL_URL ? 'Render Cloud (/media)' : MEDIA_DIR,
+    cloudS3Permanent: isCloudS3Enabled(),
+    storageMode: isCloudS3Enabled()
+      ? 'cloud-r2-permanent'
+      : (process.env.RENDER_EXTERNAL_URL ? 'render-cloud-temp' : 'local-pc-disk'),
+    mediaFolder: isCloudS3Enabled()
+      ? `Nuvem Permanente (${S3_CONFIG.bucket})`
+      : (process.env.RENDER_EXTERNAL_URL ? 'Render Cloud (/media)' : MEDIA_DIR),
     storedVideosCount: count,
     storedVideosMB: Number((totalBytes / (1024 * 1024)).toFixed(2))
   };
@@ -298,11 +377,11 @@ function startMp4TranscodeJob(tmpPath, origSize, preset = '720p') {
     return job;
   }
 
-  // Pick lightweight streaming MP4 (H.264 + AAC + faststart + strip ALL personal metadata!)
+  // Pick high-clarity streaming MP4 (H.264 + AAC + faststart + strip ALL personal metadata!)
   const profiles = {
-    '480p': { scale: "scale='min(854,iw)':-2", crf: '28', ab: '96k' },
-    '720p': { scale: "scale='min(1280,iw)':-2", crf: '26', ab: '128k' },
-    '1080p': { scale: "scale='min(1920,iw)':-2", crf: '24', ab: '160k' }
+    '480p': { scale: "scale='min(854,iw)':-2", crf: '25', ab: '128k' },
+    '720p': { scale: "scale='min(1280,iw)':-2", crf: '22', ab: '160k' },
+    '1080p': { scale: "scale='min(1920,iw)':-2", crf: '21', ab: '192k' }
   };
   const cfg = profiles[preset] || profiles['720p'];
 
@@ -348,16 +427,29 @@ function startMp4TranscodeJob(tmpPath, origSize, preset = '720p') {
     scheduleCleanup();
   });
 
-  proc.on('close', (code) => {
+  proc.on('close', async (code) => {
     try { fs.unlinkSync(tmpPath); } catch {}
     if (code === 0 && fs.existsSync(outPath)) {
       const finalSize = fs.statSync(outPath).size;
       const savedPct = origSize > 0 ? Math.round((1 - finalSize / origSize) * 100) : 0;
+      let finalMediaUrl = mediaUrl;
+
+      // If Cloudflare R2 / Backblaze B2 permanent cloud storage is configured, upload MP4 straight to permanent CDN!
+      if (isCloudS3Enabled()) {
+        try {
+          job.progress = 99;
+          finalMediaUrl = await uploadFileToCloudS3(outPath, outName, 'video/mp4');
+          try { fs.unlinkSync(outPath); } catch {}
+        } catch (upErr) {
+          console.error('[CINEFLUX S3/R2] Upload failed, keeping local /media:', upErr.message);
+        }
+      }
+
       job.status = 'done';
       job.progress = 100;
       job.finalSize = finalSize;
       job.savedPercent = savedPct;
-      job.mediaUrl = mediaUrl;
+      job.mediaUrl = finalMediaUrl;
       job.converted = true;
     } else {
       try { fs.unlinkSync(outPath); } catch {}

@@ -3119,6 +3119,18 @@ input:-webkit-autofill:focus {
   color: #fff;
 }
 
+/* Shield top-right Google Drive iframe pop-out/download button so playback stays Play-Only */
+.gdrive-popout-shield {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 72px;
+  height: 72px;
+  z-index: 6;
+  background: transparent;
+  pointer-events: auto;
+}
+
 .owner-lock-pill {
   display: inline-flex;
   align-items: center;

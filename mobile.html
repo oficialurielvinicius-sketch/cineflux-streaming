@@ -736,8 +736,8 @@
             <!-- Video Source (Google Drive / MP4 Auto-Converter Server / Direct Link / YouTube) -->
             <div class="studio-media-box">
               <div class="form-field">
-                <label for="media-video-url">Link do Filme / Série (☁ Google Drive, MP4 direto ou YouTube)</label>
-                <input id="media-video-url" type="text" class="text-input" placeholder="Cole link do Google Drive (drive.google.com/file/d/...), YouTube ou .mp4">
+                <label for="media-video-url">Link do Filme / Série (MP4 direto, Cloudflare R2, .m3u8 HLS, Embed, YouTube ou Google Drive)</label>
+                <input id="media-video-url" type="text" class="text-input" placeholder="https://...r2.dev/filme.mp4, link .m3u8, Embed, YouTube ou Google Drive">
               </div>
               <div class="studio-video-upload-controls">
                 <label class="file-upload-pill">
@@ -1277,7 +1277,7 @@
   <!-- ===================================================================== -->
   <div id="video-player-overlay" class="player-overlay" role="dialog" aria-modal="true" aria-label="Player de vídeo" hidden>
     <div id="player-stage" class="player-stage">
-      <video id="player-video" class="player-video" playsinline controlsList="nodownload" crossorigin="anonymous"></video>
+      <video id="player-video" class="player-video" playsinline controlsList="nodownload" disableRemotePlayback draggable="false" oncontextmenu="return false;" crossorigin="anonymous"></video>
       <canvas id="player-fallback-canvas" class="player-fallback-canvas" hidden></canvas>
       <div id="player-youtube-wrap" class="player-youtube-wrap" hidden></div>
 
@@ -1654,6 +1654,8 @@
     </div>
   </footer>
 
+  <!-- HLS.js for adaptive .m3u8 streaming (Bunny Stream / Cloudflare Stream — 100% Play Only!) -->
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js" defer></script>
   <!-- Scripts loaded sequentially (sync.js first for transparent real-time PC <-> Mobile sync!) -->
   <script src="js/sync.js"></script>
   <script src="js/data.js"></script>

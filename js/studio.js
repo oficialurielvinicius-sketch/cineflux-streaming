@@ -973,8 +973,9 @@ window.CineFluxStudio = (function () {
       const typeLabel = item.type === 'anime' ? 'Anime' : item.type === 'series' ? 'Série' : 'Filme';
       const hasYt = (item.videoUrl || '').includes('youtu');
       const hasDrive = /drive\.google\.com|docs\.google\.com/i.test(item.videoUrl || '');
+      const hasHls = /\.m3u8(\?|$)/i.test(item.videoUrl || '');
       const hasBlob = !!sessionBlobUrls[item.id];
-      const srcBadge = hasDrive ? '☁ Google Drive' : hasBlob ? 'Arquivo Local' : hasYt ? 'YouTube' : 'Stream MP4';
+      const srcBadge = hasHls ? '📡 HLS Stream' : hasDrive ? '☁ Google Drive' : hasBlob ? 'Arquivo Local' : hasYt ? 'YouTube' : 'Stream MP4';
       const isOwner = canManage(item);
       const isLocalKeyHolder = hasLocalOwnership(item);
       return `
@@ -1105,9 +1106,11 @@ window.CineFluxStudio = (function () {
       const net = await r.json();
       const vs = net.videoServer || {};
       const ffBadge = vs.ffmpegAvailable ? '🟢 Conversor MP4 H.264 Ativo' : '🟡 Upload Direto';
-      const where = vs.storageMode === 'render-cloud-temp'
-        ? 'Nuvem Render (/media · temporário) · 💡 Dica: suba filmes grandes no seu Google Drive e cole o link acima!'
-        : `Servidor Local no PC (${vs.storedVideosCount || 0} vídeos · ${vs.storedVideosMB || 0} MB) · ☁ Google Drive suportado!`;
+      const where = vs.storageMode === 'cloud-r2-permanent'
+        ? `Nuvem Permanente ${vs.mediaFolder} (100% Apenas Play · sem cota!)`
+        : vs.storageMode === 'render-cloud-temp'
+          ? 'Nuvem Render (/media · temporário) · 💡 Para Play imediato sem botão Download: Cloudflare R2 / Backblaze B2 / Bunny (.mp4 ou .m3u8)'
+          : `Servidor Local no PC (${vs.storedVideosCount || 0} vídeos · ${vs.storedVideosMB || 0} MB) · 100% Apenas Play!`;
       dom.videoServerInfo.innerHTML = `📡 <strong>${ffBadge}</strong> · <span>${where}</span>`;
     } catch {}
   }
@@ -1297,7 +1300,7 @@ window.CineFluxStudio = (function () {
       if (/drive\.google\.com|docs\.google\.com/i.test(val)) {
         const m = val.match(/\/file\/d\/([A-Za-z0-9_-]{15,})|[?&]id=([A-Za-z0-9_-]{15,})|\/d\/([A-Za-z0-9_-]{15,})/);
         if (m) {
-          dom.videoFileHint.textContent = '☁ Google Drive detectado! O filme tocará direto do seu Google Drive (deixe o link em "Qualquer pessoa com o link").';
+          dom.videoFileHint.textContent = '⚠ Google Drive detectado: vídeos recém-enviados no Drive levam ~10–15 min para liberar o Play (antes disso o próprio Google mostra "processando/download"). Para APENAS PLAY imediato, prefira Cloudflare R2 / Backblaze B2 / Bunny Stream (.mp4 ou .m3u8).';
         } else {
           dom.videoFileHint.textContent = '⚠ Link do Google Drive incompleto — clique em Compartilhar → Copiar link do arquivo de vídeo.';
         }
