@@ -662,6 +662,8 @@ const server = http.createServer(async (req, res) => {
       apkAvailable: hasApk,
       apkSizeMB,
       apkUrl: hasApk ? `${origin}/download/CINEFLUX.apk` : null,
+      latestApkVersion: '2.1.0',
+      latestApkNotes: '📺 Tela horizontal automática em tela cheia · ⭐ Nota IMDb & sinopse automática · 🎬 Conversor MP4 leve · 🕶️ Anonimato extremo',
       videoServer: getMediaStorageStats(),
       connectedClients: sseClients.size,
       dbVersion: db.version

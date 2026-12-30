@@ -23,6 +23,13 @@ window.CineFluxAdmin = (function () {
     config: {
       adminOnlyUpload: false,
       requireMobileInstall: false,
+      appUpdateAlert: {
+        active: false,
+        version: '2.1.0',
+        message: '📺 Tela horizontal automática · ⭐ Nota IMDb e sinopse automática · 🎬 Conversor MP4 leve · 🕶️ Anonimato extremo',
+        mandatory: false,
+        issuedAt: 0
+      },
       hiddenIds: [],
       deletedIds: [],
       overrides: {} // { [id]: { featured?: boolean, isNew?: boolean } }
@@ -113,6 +120,7 @@ window.CineFluxAdmin = (function () {
         state.config = {
           adminOnlyUpload: Boolean(cfg.adminOnlyUpload),
           requireMobileInstall: Boolean(cfg.requireMobileInstall),
+          appUpdateAlert: cfg.appUpdateAlert || state.config.appUpdateAlert,
           hiddenIds: Array.isArray(cfg.hiddenIds) ? cfg.hiddenIds : [],
           deletedIds: Array.isArray(cfg.deletedIds) ? cfg.deletedIds : [],
           overrides: cfg.overrides || {}
@@ -450,6 +458,21 @@ window.CineFluxAdmin = (function () {
             <button class="btn btn-glass btn-sm" data-adm-jump="finance" type="button">💰 Configurar PIX & Planos</button>
             <button class="btn btn-glass btn-sm" data-adm-jump="moderation" type="button">⚠ Moderar Relatos (${snap.openReports.length})</button>
           </div>
+
+          <hr style="border:none; border-top:1px solid rgba(255,255,255,0.08); margin:12px 0;">
+          <h4 style="font-size:0.86rem; margin:0 0 8px; color:#fde68a;">📢 Emitir Alerta de Atualização no App Celular</h4>
+          <p class="settings-hint" style="margin-bottom:8px;">Quem estiver com o App antigo (v2.0.0) já recebe o aviso automático para atualizar para v2.1.0. Use abaixo para disparar um alerta manual em tempo real para <strong>todos</strong> os celulares conectados:</p>
+          <div class="form-field" style="margin-bottom:8px;">
+            <input id="adm-update-msg" type="text" class="text-input" value="${escapeHtml((state.config.appUpdateAlert && state.config.appUpdateAlert.message) || '📺 Tela horizontal automática · ⭐ Nota IMDb & Sinopse · 🎬 MP4 leve')}" placeholder="Novidades desta atualização...">
+          </div>
+          <label class="checkbox-row" style="margin-bottom:8px;">
+            <input id="adm-update-mandatory" type="checkbox" ${(state.config.appUpdateAlert && state.config.appUpdateAlert.mandatory) ? 'checked' : ''}>
+            <span>Exigir atualização obrigatória (oculta o botão "Depois" no alerta)</span>
+          </label>
+          <div class="tmdb-actions-row">
+            <button id="btn-adm-emit-update" class="btn btn-primary btn-sm" type="button">📢 Emitir Alerta de Atualização Agora</button>
+            ${(state.config.appUpdateAlert && state.config.appUpdateAlert.active) ? '<button id="btn-adm-clear-update" class="btn btn-ghost-sm" type="button">✕ Desativar Alerta</button>' : ''}
+          </div>
         </div>
 
         <div class="settings-card">
@@ -483,6 +506,33 @@ window.CineFluxAdmin = (function () {
       saveConfig();
       recordAudit(e.target.checked ? 'Ativou instalação obrigatória do App no celular' : 'Deixou instalação do App opcional');
       window.CineFluxToast?.(e.target.checked ? '📲 Celulares agora precisam instalar o App para assistir.' : 'Instalação no celular definida como opcional.');
+    });
+
+    document.getElementById('btn-adm-emit-update')?.addEventListener('click', () => {
+      const msg = (document.getElementById('adm-update-msg')?.value || '').trim() || 'Nova versão CINEFLUX v2.1.0 disponível com tela horizontal automática e IMDb!';
+      const mandatory = Boolean(document.getElementById('adm-update-mandatory')?.checked);
+      state.config.appUpdateAlert = {
+        active: true,
+        version: '2.1.0',
+        message: msg,
+        mandatory,
+        issuedAt: Date.now()
+      };
+      saveConfig();
+      recordAudit(`Emitiu alerta de atualização v2.1.0${mandatory ? ' (obrigatório)' : ''}`);
+      window.CineFluxToast?.('📢 Alerta de atualização enviado em tempo real para todos os celulares!');
+      renderActiveTab();
+    });
+
+    document.getElementById('btn-adm-clear-update')?.addEventListener('click', () => {
+      state.config.appUpdateAlert = {
+        ...(state.config.appUpdateAlert || {}),
+        active: false
+      };
+      saveConfig();
+      recordAudit('Desativou alerta manual de atualização do App');
+      window.CineFluxToast?.('Alerta manual de atualização desativado.');
+      renderActiveTab();
     });
 
     // Populate live Video Server & FFmpeg MP4 Converter status card
@@ -1221,6 +1271,7 @@ window.CineFluxAdmin = (function () {
     isAdminUnlocked: () => Boolean(state.isUnlocked),
     isAdminOnlyUpload: () => Boolean(state.config.adminOnlyUpload),
     isMobileInstallRequired: () => Boolean(state.config.requireMobileInstall),
+    getAppUpdateAlert: () => state.config.appUpdateAlert || null,
     isOpen: () => Boolean((dom.loginModal && !dom.loginModal.hidden) || (dom.dashboard && !dom.dashboard.hidden))
   };
 })();

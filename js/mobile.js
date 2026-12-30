@@ -15,6 +15,96 @@
     );
   }
 
+  function getInstalledApkVersion() {
+    const m = String(navigator.userAgent || '').match(/CineFluxAndroidApp\/([\d.]+)/i);
+    return m ? m[1] : null;
+  }
+
+  function compareVersions(a, b) {
+    const pa = String(a || '0').split('.').map((n) => parseInt(n, 10) || 0);
+    const pb = String(b || '0').split('.').map((n) => parseInt(n, 10) || 0);
+    const len = Math.max(pa.length, pb.length);
+    for (let i = 0; i < len; i++) {
+      const da = pa[i] || 0;
+      const db = pb[i] || 0;
+      if (da < db) return -1;
+      if (da > db) return 1;
+    }
+    return 0;
+  }
+
+  async function checkAppUpdateAlert(forceFromRemote = false) {
+    const installedVer = getInstalledApkVersion();
+    const adminAlert = window.CineFluxAdmin && typeof window.CineFluxAdmin.getAppUpdateAlert === 'function'
+      ? window.CineFluxAdmin.getAppUpdateAlert()
+      : null;
+
+    let net = null;
+    try {
+      net = await window.CineFluxSync?.refreshNetworkInfo();
+    } catch {}
+
+    const latestVer = (net && net.latestApkVersion) || (adminAlert && adminAlert.version) || '2.1.0';
+    const isOutdatedApk = Boolean(installedVer && compareVersions(installedVer, latestVer) < 0);
+    const hasManualBroadcast = Boolean(adminAlert && adminAlert.active && (!installedVer || compareVersions(installedVer, latestVer) <= 0));
+
+    if (!isOutdatedApk && !hasManualBroadcast) return;
+
+    const alertSig = `${latestVer}_${(adminAlert && adminAlert.issuedAt) || 0}`;
+    const mandatory = Boolean(adminAlert && adminAlert.active && adminAlert.mandatory);
+    if (!mandatory && !forceFromRemote && sessionStorage.getItem('cineflux_update_dismissed') === alertSig) {
+      return;
+    }
+
+    const apkUrl = (net && net.apkUrl) || `${window.location.origin}/download/CINEFLUX.apk`;
+    const installPageUrl = (net && net.installUrl) || `${window.location.origin}/instalar`;
+    const sizeText = (net && net.apkSizeMB) ? ` (${net.apkSizeMB} MB)` : '';
+    const notes = (adminAlert && adminAlert.active && adminAlert.message) ||
+      (net && net.latestApkNotes) ||
+      '📺 Tela horizontal automática · ⭐ Nota IMDb & sinopse automática · 🎬 Conversor MP4 leve · 🕶️ Anonimato extremo';
+
+    let overlay = document.getElementById('cineflux-update-alert-modal');
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = 'cineflux-update-alert-modal';
+      overlay.className = 'mobile-update-backdrop';
+      overlay.setAttribute('role', 'dialog');
+      overlay.setAttribute('aria-modal', 'true');
+      document.body.appendChild(overlay);
+    }
+
+    const isLegacyV20 = installedVer && compareVersions(installedVer, '2.1.0') < 0;
+    const versionBadge = installedVer
+      ? `Sua versão: v${installedVer} → Nova: v${latestVer}`
+      : `Nova versão disponível: v${latestVer}`;
+
+    overlay.innerHTML = `
+      <div class="mobile-update-card">
+        <span class="update-spark-badge">🚀 ATUALIZAÇÃO DISPONÍVEL</span>
+        <h2 class="update-card-title">Atualize o App CINEFLUX</h2>
+        <span class="update-ver-pill">${versionBadge}</span>
+        <p class="update-card-notes">${String(notes).replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>
+        <p class="update-safe-tip">✅ Não precisa desinstalar — instale por cima para atualizar mantendo seus filmes e sua conta salvos.</p>
+        <div class="update-card-actions">
+          <a id="btn-update-download-apk" href="${apkUrl}" class="btn btn-primary" style="width:100%;">⬇ Baixar Atualização v${latestVer}${sizeText}</a>
+          <button id="btn-update-copy-link" type="button" class="btn btn-glass btn-sm" style="width:100%;">📋 Copiar Link (Abrir no Chrome)</button>
+          ${!mandatory ? '<button id="btn-update-later" type="button" class="btn btn-ghost-sm" style="width:100%;">Lembrar depois</button>' : ''}
+        </div>
+        ${isLegacyV20 ? `<p class="update-legacy-hint">Dica na v2.0.0: se o download não iniciar direto aqui, toque em <strong>Copiar Link</strong> e abra no Chrome (${installPageUrl}). A partir da v2.1.0 o download direto funciona com 1 toque!</p>` : ''}
+      </div>
+    `;
+    overlay.hidden = false;
+
+    overlay.querySelector('#btn-update-copy-link')?.addEventListener('click', () => {
+      navigator.clipboard?.writeText(installPageUrl).catch(() => {});
+      window.CineFluxToast?.('📋 Link copiado! Cole no Chrome para baixar a v' + latestVer);
+    });
+    overlay.querySelector('#btn-update-later')?.addEventListener('click', () => {
+      sessionStorage.setItem('cineflux_update_dismissed', alertSig);
+      overlay.hidden = true;
+    });
+  }
+
   function detectOS() {
     const ua = navigator.userAgent || '';
     if (/iPad|iPhone|iPod/.test(ua)) return 'ios';
@@ -281,8 +371,14 @@
       }
     });
     window.addEventListener('hashchange', syncBottomNavActive);
+    window.addEventListener('cineflux:remote-sync', (ev) => {
+      if (ev.detail && (ev.detail.key === 'cineflux_admin_config_v1' || ev.detail.key === '*')) {
+        setTimeout(() => checkAppUpdateAlert(true), 250);
+      }
+    });
     setTimeout(syncBottomNavActive, 120);
     setTimeout(setupInstallGate, 520);
+    setTimeout(() => checkAppUpdateAlert(false), 900);
   }
 
   document.addEventListener('DOMContentLoaded', initMobileShell);
