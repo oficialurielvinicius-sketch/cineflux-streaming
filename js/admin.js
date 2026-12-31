@@ -697,12 +697,12 @@ window.CineFluxAdmin = (function () {
 
   function renderFinanceTab(snap) {
     const pricing = window.CineFluxBilling?.getPricingConfig?.() || {
-      planPrices: { '30d': 9.90, '90d': 28.00, '180d': 53.00, '365d': 95.00 },
+      planPrices: { '30d': 11.90, '90d': 29.90, '180d': 54.90, '365d': 99.90 },
       supportWhatsapp: snap.billing.supportWhatsapp || '',
       merchantPixKey: snap.billing.merchantPixKey || '',
       merchantName: snap.billing.merchantName || 'CINEFLUX STREAMING'
     };
-    const prices = pricing.planPrices || { '30d': 9.90, '90d': 28.00, '180d': 53.00, '365d': 95.00 };
+    const prices = pricing.planPrices || { '30d': 11.90, '90d': 29.90, '180d': 54.90, '365d': 99.90 };
     const cpfCount = Object.keys(snap.billing.cpfTrials || {}).length;
     const activeVipCount = Object.values(snap.billing.subscriptionsByCpf || {}).filter((s) => s && s.active && (!s.expiresAt || s.expiresAt > Date.now())).length;
 
@@ -723,20 +723,20 @@ window.CineFluxAdmin = (function () {
         <p class="settings-hint">Os clientes pagam com PIX de <strong>qualquer banco</strong> (Nubank, Itaú, Bradesco, Caixa, Inter, Mercado Pago...), o dinheiro cai na sua conta <strong>Mercado Pago</strong> e a plataforma libera PC, Celular e Smart TV <strong>automaticamente</strong> assim que o PIX aprova — sem WhatsApp e sem intervenção manual:</p>
         <div class="studio-grid-4" style="margin-top:10px;">
           <div class="form-field">
-            <label for="adm-price-30d">1 Mês · 30 Dias (R$)</label>
-            <input id="adm-price-30d" type="number" step="0.10" min="1" class="text-input" value="${Number(prices['30d'] || 9.90).toFixed(2)}">
+            <label for="adm-price-30d">Mensal · 30 Dias (R$)</label>
+            <input id="adm-price-30d" type="number" step="0.10" min="1" class="text-input" value="${Number(prices['30d'] || 11.90).toFixed(2)}">
           </div>
           <div class="form-field">
-            <label for="adm-price-90d">90 Dias · 3 Meses (R$)</label>
-            <input id="adm-price-90d" type="number" step="0.10" min="1" class="text-input" value="${Number(prices['90d'] || 28.00).toFixed(2)}">
+            <label for="adm-price-90d">Trimestral · 90 Dias (R$)</label>
+            <input id="adm-price-90d" type="number" step="0.10" min="1" class="text-input" value="${Number(prices['90d'] || 29.90).toFixed(2)}">
           </div>
           <div class="form-field">
-            <label for="adm-price-180d">6 Meses · 180 Dias (R$)</label>
-            <input id="adm-price-180d" type="number" step="0.10" min="1" class="text-input" value="${Number(prices['180d'] || 53.00).toFixed(2)}">
+            <label for="adm-price-180d">Semestral · 6 Meses (R$)</label>
+            <input id="adm-price-180d" type="number" step="0.10" min="1" class="text-input" value="${Number(prices['180d'] || 54.90).toFixed(2)}">
           </div>
           <div class="form-field">
-            <label for="adm-price-365d">1 Ano · 365 Dias (R$)</label>
-            <input id="adm-price-365d" type="number" step="0.10" min="1" class="text-input" value="${Number(prices['365d'] || 95.00).toFixed(2)}">
+            <label for="adm-price-365d">Anual · 12 Meses (R$)</label>
+            <input id="adm-price-365d" type="number" step="0.10" min="1" class="text-input" value="${Number(prices['365d'] || 99.90).toFixed(2)}">
           </div>
         </div>
         <div class="tmdb-actions-row">
@@ -757,10 +757,10 @@ window.CineFluxAdmin = (function () {
           <div class="form-field" style="grid-column: span 2;">
             <label for="adm-rc-plan">Plano do Código</label>
             <select id="adm-rc-plan" class="filter-select">
-              <option value="30d">1 Mês (30 Dias) — R$ ${Number(prices['30d'] || 9.90).toFixed(2).replace('.', ',')}</option>
-              <option value="90d">90 Dias (3 Meses) — R$ ${Number(prices['90d'] || 28.00).toFixed(2).replace('.', ',')}</option>
-              <option value="180d">6 Meses (180 Dias) — R$ ${Number(prices['180d'] || 53.00).toFixed(2).replace('.', ',')}</option>
-              <option value="365d">1 Ano (365 Dias) — R$ ${Number(prices['365d'] || 95.00).toFixed(2).replace('.', ',')}</option>
+              <option value="30d">Mensal (30 Dias) — R$ ${Number(prices['30d'] || 11.90).toFixed(2).replace('.', ',')}</option>
+              <option value="90d">Trimestral (90 Dias) — R$ ${Number(prices['90d'] || 29.90).toFixed(2).replace('.', ',')}</option>
+              <option value="180d">Semestral (6 Meses) — R$ ${Number(prices['180d'] || 54.90).toFixed(2).replace('.', ',')}</option>
+              <option value="365d">Anual (12 Meses) — R$ ${Number(prices['365d'] || 99.90).toFixed(2).replace('.', ',')}</option>
             </select>
           </div>
           <div class="form-field">
@@ -811,7 +811,9 @@ window.CineFluxAdmin = (function () {
     if (mpCard && isHttp) {
       fetch('/api/network', { cache: 'no-store' }).then((r) => r.ok ? r.json() : null).then((net) => {
         if (!net) return;
-        if (net.activePixGateway === 'abacatepay') {
+        if (net.activePixGateway === 'cakto') {
+          mpCard.innerHTML = '🟢 <strong>PIX Automático Cakto Pay ATIVO!</strong> Clientes pagam de qualquer banco (aparece <strong>Cakto Pay</strong> no banco — <strong>ZERO nome pessoal seu!</strong>) e o Webhook libera PC + Celular + Smart TV sozinho em segundos!';
+        } else if (net.activePixGateway === 'abacatepay') {
           mpCard.innerHTML = '🟢 <strong>PIX Automático AbacatePay ATIVO!</strong> Clientes pagam de qualquer banco (aparece <strong>AbacatePay</strong> no banco, sem seu nome pessoal) e o CINEFLUX libera PC + Celular + Smart TV sozinho em ~3 segundos!';
         } else if (net.mpConfigured) {
           mpCard.innerHTML = '🟢 <strong>PIX Automático Mercado Pago ATIVO!</strong> Clientes pagam de qualquer banco (Nubank, Itaú, Bradesco, Caixa, Inter...), o dinheiro cai na sua conta <strong>Mercado Pago</strong> e a plataforma libera PC + Celular + Smart TV sozinha em ~3 segundos!';
@@ -828,10 +830,10 @@ window.CineFluxAdmin = (function () {
         return (Number.isFinite(v) && v >= 1) ? Number(v.toFixed(2)) : def;
       };
       const planPrices = {
-        '30d': parseVal('adm-price-30d', 9.90),
-        '90d': parseVal('adm-price-90d', 28.00),
-        '180d': parseVal('adm-price-180d', 53.00),
-        '365d': parseVal('adm-price-365d', 95.00)
+        '30d': parseVal('adm-price-30d', 11.90),
+        '90d': parseVal('adm-price-90d', 29.90),
+        '180d': parseVal('adm-price-180d', 54.90),
+        '365d': parseVal('adm-price-365d', 99.90)
       };
       window.CineFluxBilling?.setPrepaidPricing({ planPrices });
       recordAudit(`Atualizou planos pré-pagos: 30d R$${planPrices['30d']} / 90d R$${planPrices['90d']} / 6m R$${planPrices['180d']} / 1a R$${planPrices['365d']}`);

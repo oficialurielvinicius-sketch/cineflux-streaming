@@ -944,11 +944,29 @@ const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const DEFAULT_PREPAID_PLANS = {
-  '30d': { id: '30d', name: '1 Mês (30 Dias)', shortName: '1 Mês', days: 30, price: 9.90 },
-  '90d': { id: '90d', name: '90 Dias (3 Meses)', shortName: '90 Dias', days: 90, price: 28.00 },
-  '180d': { id: '180d', name: '6 Meses (180 Dias)', shortName: '6 Meses', days: 180, price: 53.00 },
-  '365d': { id: '365d', name: '1 Ano (365 Dias)', shortName: '1 Ano', days: 365, price: 95.00 }
+  '30d': { id: '30d', name: '1 Mês (30 Dias)', shortName: 'Mensal', days: 30, price: 11.90 },
+  '90d': { id: '90d', name: 'Trimestral (90 Dias)', shortName: 'Trimestral', days: 90, price: 29.90 },
+  '180d': { id: '180d', name: 'Semestral (6 Meses)', shortName: 'Semestral', days: 180, price: 54.90 },
+  '365d': { id: '365d', name: 'Anual (12 Meses)', shortName: 'Anual', days: 365, price: 99.90 }
 };
+
+const CAKTO_OFFERS = {
+  '30d': { offerId: 'stzish6', checkoutUrl: 'https://pay.cakto.com.br/stzish6_1594769' },
+  '90d': { offerId: 'fpfzdg4', checkoutUrl: 'https://pay.cakto.com.br/fpfzdg4' },
+  '180d': { offerId: '4dva2zn', checkoutUrl: 'https://pay.cakto.com.br/4dva2zn' },
+  '365d': { offerId: 'vzr6sb9', checkoutUrl: 'https://pay.cakto.com.br/vzr6sb9' }
+};
+
+const CAKTO_OFFER_ID_TO_PLAN = {
+  stzish6: '30d',
+  fpfzdg4: '90d',
+  '4dva2zn': '180d',
+  vzr6sb9: '365d'
+};
+
+function getCaktoWebhookSecret() {
+  return String(process.env.CAKTO_WEBHOOK_SECRET || '').trim();
+}
 
 function getMpAccessToken() {
   return String(process.env.MP_ACCESS_TOKEN || process.env.MERCADOPAGO_ACCESS_TOKEN || '').trim();
@@ -962,9 +980,48 @@ function getAbacatePayKey() {
 }
 
 function getActivePixGateway() {
+  if (getCaktoWebhookSecret()) return 'cakto';
   if (getAbacatePayKey()) return 'abacatepay';
   if (getMpAccessToken()) return 'mercadopago';
   return 'none';
+}
+
+function findCpfHashByCustomerContact(email, phone) {
+  try {
+    if (typeof db.data.cineflux_accounts_v1 !== 'string') return '';
+    const accounts = JSON.parse(db.data.cineflux_accounts_v1);
+    if (!Array.isArray(accounts)) return '';
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanPhoneDigits = String(phone || '').replace(/\D/g, '').slice(-10);
+    for (const acc of accounts) {
+      if (!acc || !acc.cpfHash) continue;
+      if (cleanEmail && acc.email && String(acc.email).trim().toLowerCase() === cleanEmail) {
+        return acc.cpfHash;
+      }
+      if (cleanPhoneDigits.length >= 10 && acc.phone) {
+        const accDigits = String(acc.phone).replace(/\D/g, '').slice(-10);
+        if (accDigits === cleanPhoneDigits) return acc.cpfHash;
+      }
+    }
+  } catch {}
+  return '';
+}
+
+function resolvePlanFromCaktoPayload(dataObj) {
+  const plans = getEffectivePrepaidPlans();
+  const offerId = String((dataObj && dataObj.offer && dataObj.offer.id) || '').trim().toLowerCase();
+  if (offerId && CAKTO_OFFER_ID_TO_PLAN[offerId]) {
+    return plans[CAKTO_OFFER_ID_TO_PLAN[offerId]];
+  }
+  const offerName = String((dataObj && dataObj.offer && dataObj.offer.name) || '').toLowerCase();
+  if (/365|1\s*ano|anual|12\s*mes/i.test(offerName)) return plans['365d'];
+  if (/180|6\s*mes|semestral/i.test(offerName)) return plans['180d'];
+  if (/90|3\s*mes|trimestral/i.test(offerName)) return plans['90d'];
+  const amt = Number((dataObj && (dataObj.baseAmount || dataObj.amount || (dataObj.offer && dataObj.offer.price))) || 0);
+  if (amt >= 85) return plans['365d'];
+  if (amt >= 45) return plans['180d'];
+  if (amt >= 22) return plans['90d'];
+  return plans['30d'];
 }
 
 async function fetchAbacatePixStatus(chargeId) {
@@ -1010,7 +1067,7 @@ function getEffectivePrepaidPlans() {
   try {
     if (typeof db.data.cineflux_billing_v1 === 'string') {
       const parsed = JSON.parse(db.data.cineflux_billing_v1);
-      if (parsed && parsed.planPrices && typeof parsed.planPrices === 'object') {
+      if (parsed && Number(parsed.pricingSchemaVersion || 0) >= 3 && parsed.planPrices && typeof parsed.planPrices === 'object') {
         for (const id of Object.keys(out)) {
           const customPrice = Number(parsed.planPrices[id]);
           if (Number.isFinite(customPrice) && customPrice >= 1) {
@@ -1722,6 +1779,7 @@ const server = http.createServer(async (req, res) => {
       latestApkNotes: '🪪 Cadastro com CPF (7 dias grátis por CPF) · 📱 Layout 100% responsivo no celular · ☁️ Nuvem Privada Backblaze B2 · 📺 Tela horizontal automática',
       videoServer: getMediaStorageStats(),
       cloudDbPermanent: isCloudS3Enabled(),
+      caktoConfigured: Boolean(getCaktoWebhookSecret()),
       mpConfigured: Boolean(getMpAccessToken()),
       abacateConfigured: Boolean(getAbacatePayKey()),
       activePixGateway: getActivePixGateway(),
@@ -1731,7 +1789,7 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
-  // 1e. Automatic PIX Payment Creation + Polling + Webhooks (AbacatePay v2 OR Mercado Pago — Instant Auto Unlock!)
+  // 1e. Automatic PIX Payment Creation + Polling + Webhooks (Cakto Pay / AbacatePay v2 / Mercado Pago!)
   if (pathname === '/api/pay/pix/create' && req.method === 'POST') {
     try {
       const body = await readJsonBody(req, 32 * 1024);
@@ -1745,7 +1803,37 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { ok: false, error: 'Entre com sua conta e CPF antes de gerar o PIX.' });
       }
 
-      // PRIORITY 1: AbacatePay v2 Transparent PIX (shows AbacatePay on bank screen, never personal name!)
+      // PRIORITY 1: Cakto Pay (Shows Cakto Pay on buyer's bank — NEVER exposes owner's personal name!)
+      if (getCaktoWebhookSecret() && CAKTO_OFFERS[plan.id]) {
+        const offer = CAKTO_OFFERS[plan.id];
+        const params = new URLSearchParams();
+        params.set('sck', cpfHash);
+        const cleanName = String(body.name || '').trim().slice(0, 80);
+        if (cleanName) params.set('name', cleanName);
+        const rawEmail = String(body.email || '').trim();
+        if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
+          params.set('email', rawEmail);
+          params.set('confirmEmail', rawEmail);
+        }
+        const cleanPhone = String(body.phone || '').replace(/\D/g, '');
+        if (cleanPhone.length >= 10) params.set('phone', cleanPhone);
+        const checkoutUrl = `${offer.checkoutUrl}?${params.toString()}`;
+        return sendJson(res, 200, {
+          ok: true,
+          mode: 'cakto',
+          provider: 'cakto',
+          providerLabel: 'Cakto Pay',
+          mpConfigured: true,
+          paymentId: `cakto_pending_${cpfHash.slice(0, 12)}`,
+          status: 'pending',
+          plan,
+          amount: plan.price,
+          checkoutUrl,
+          offerId: offer.offerId
+        });
+      }
+
+      // PRIORITY 2: AbacatePay v2 Transparent PIX (shows AbacatePay on bank screen, never personal name!)
       const abacateKey = getAbacatePayKey();
       if (abacateKey) {
         const amountCents = Math.round(Number(plan.price) * 100);
@@ -1958,6 +2046,97 @@ const server = http.createServer(async (req, res) => {
       rec.status = live.status;
     }
     return sendJson(res, 200, { ok: true, paymentId, status: liveStatus, activated: false });
+  }
+
+  if (pathname === '/api/pay/cakto-webhook' && (req.method === 'POST' || req.method === 'GET')) {
+    try {
+      if (req.method === 'GET') return sendJson(res, 200, { ok: true, service: 'cakto-webhook' });
+      const body = await readJsonBody(req, 128 * 1024).catch(() => ({}));
+      const expectedSecret = getCaktoWebhookSecret();
+      const incomingSecret = String(body.secret || req.headers['x-cakto-secret'] || '').trim();
+      if (expectedSecret && incomingSecret !== expectedSecret) {
+        return sendJson(res, 401, { ok: false, error: 'Invalid Cakto webhook secret' });
+      }
+      const ev = String(body.event || '').toLowerCase();
+      const dataObj = body.data || {};
+      const status = String(dataObj.status || '').toLowerCase();
+      const isApproved = ev === 'purchase_approved' || status === 'paid' || status === 'approved';
+      if (!isApproved) {
+        return sendJson(res, 200, { ok: true, ignored: true, event: ev });
+      }
+
+      const orderId = String(dataObj.id || dataObj.refId || crypto.randomBytes(6).toString('hex')).replace(/[^a-zA-Z0-9_-]/g, '');
+      const dedupeKey = `cakto_${orderId}`;
+      if (!db.mpPayments || typeof db.mpPayments !== 'object') db.mpPayments = {};
+      if (db.mpPayments[dedupeKey] && db.mpPayments[dedupeKey].activated) {
+        return sendJson(res, 200, { ok: true, duplicate: true });
+      }
+
+      // Triple-redundant user matching: 1) sck (exact cpfHash passed from checkout), 2) customer CPF docNumber, 3) email/phone lookup!
+      let targetCpfHash = '';
+      let targetCpfMasked = '***.***.***-**';
+      const sckVal = String(dataObj.sck || '').trim().toLowerCase();
+      if (/^[a-f0-9]{64}$/.test(sckVal)) {
+        targetCpfHash = sckVal;
+        if (db.cpfTrials && db.cpfTrials[targetCpfHash] && db.cpfTrials[targetCpfHash].cpfMasked) {
+          targetCpfMasked = db.cpfTrials[targetCpfHash].cpfMasked;
+        }
+      }
+      const cust = dataObj.customer || {};
+      const rawDoc = normalizeCpfDigits(cust.docNumber || cust.document || '');
+      if (isValidBrazilianCpf(rawDoc)) {
+        targetCpfMasked = maskCpf(rawDoc);
+        if (!targetCpfHash) targetCpfHash = hashCpf(rawDoc);
+      }
+      if (!targetCpfHash) {
+        targetCpfHash = findCpfHashByCustomerContact(cust.email, cust.phone);
+        if (targetCpfHash && db.cpfTrials && db.cpfTrials[targetCpfHash] && db.cpfTrials[targetCpfHash].cpfMasked) {
+          targetCpfMasked = db.cpfTrials[targetCpfHash].cpfMasked;
+        }
+      }
+
+      if (!targetCpfHash) {
+        console.warn('[CINEFLUX Cakto] Approved order without matching CINEFLUX CPF:', orderId);
+        return sendJson(res, 200, { ok: true, matched: false });
+      }
+
+      const plan = resolvePlanFromCaktoPayload(dataObj);
+      const paidVal = Number(dataObj.baseAmount || (dataObj.offer && dataObj.offer.price) || dataObj.amount || plan.price);
+      const payMethod = String(dataObj.paymentMethod || 'pix').toLowerCase() === 'pix' ? 'PIX Cakto Pay' : `Cakto (${dataObj.paymentMethod || 'Online'})`;
+
+      db.mpPayments[dedupeKey] = {
+        paymentId: orderId,
+        provider: 'cakto',
+        cpfHash: targetCpfHash,
+        cpfMasked: targetCpfMasked,
+        planId: plan.id,
+        planName: plan.name,
+        days: plan.days,
+        amount: paidVal,
+        status: 'approved',
+        activated: true,
+        approvedAt: Date.now(),
+        createdAt: Date.now()
+      };
+
+      const sub = activateCpfSubscriptionOnServer({
+        cpfHash: targetCpfHash,
+        cpfMasked: targetCpfMasked,
+        planId: plan.id,
+        planName: plan.name,
+        days: plan.days,
+        paidAmount: paidVal,
+        method: payMethod,
+        invoiceCode: `CK-${orderId.slice(-6).toUpperCase()}`,
+        mpPaymentId: orderId
+      });
+
+      console.log(`[CINEFLUX Cakto] Unlocked ${plan.name} for CPF ${targetCpfMasked} (order ${orderId})`);
+      return sendJson(res, 200, { ok: true, matched: true, planId: plan.id, renewsAt: sub && sub.renewsAt });
+    } catch (err) {
+      console.error('[CINEFLUX Cakto] Webhook error:', err.message);
+      return sendJson(res, 200, { ok: true });
+    }
   }
 
   if (pathname === '/api/pay/abacate-webhook' && (req.method === 'POST' || req.method === 'GET')) {

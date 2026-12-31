@@ -13,47 +13,51 @@ window.CineFluxBilling = (function () {
   const STORAGE_KEY = 'cineflux_billing_v1';
   const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
   const DAY_MS = 24 * 60 * 60 * 1000;
-  const PRICING_SCHEMA_VERSION = 2;
+  const PRICING_SCHEMA_VERSION = 3;
 
   const BASE_PLANS = [
     {
       id: '30d',
-      name: '1 Mês (30 Dias)',
-      shortName: '1 Mês',
+      name: 'Mensal (30 Dias)',
+      shortName: 'Mensal',
       days: 30,
-      defaultPrice: 9.90,
+      defaultPrice: 11.90,
+      fullPrice: 11.90,
       badge: '30 DIAS',
       tag: '',
       tagGold: false
     },
     {
       id: '90d',
-      name: '90 Dias (3 Meses)',
-      shortName: '90 Dias',
+      name: 'Trimestral (90 Dias)',
+      shortName: 'Trimestral',
       days: 90,
-      defaultPrice: 28.00,
+      defaultPrice: 29.90,
+      fullPrice: 35.70,
       badge: '3 MESES',
-      tag: 'ECONOMIZE 6%',
+      tag: 'ECONOMIZE 16%',
       tagGold: false
     },
     {
       id: '180d',
-      name: '6 Meses (180 Dias)',
-      shortName: '6 Meses',
+      name: 'Semestral (6 Meses)',
+      shortName: 'Semestral',
       days: 180,
-      defaultPrice: 53.00,
+      defaultPrice: 54.90,
+      fullPrice: 71.40,
       badge: '6 MESES',
-      tag: 'MAIS POPULAR',
+      tag: 'ECONOMIZE 23%',
       tagGold: false
     },
     {
       id: '365d',
-      name: '1 Ano (365 Dias)',
-      shortName: '1 Ano',
+      name: 'Anual (12 Meses)',
+      shortName: 'Anual',
       days: 365,
-      defaultPrice: 95.00,
-      badge: '365 DIAS',
-      tag: 'MELHOR VALOR',
+      defaultPrice: 99.90,
+      fullPrice: 142.80,
+      badge: '12 MESES',
+      tag: 'MAIS ESCOLHIDO · -30%',
       tagGold: true
     }
   ];
@@ -61,12 +65,12 @@ window.CineFluxBilling = (function () {
   const state = {
     pricingSchemaVersion: PRICING_SCHEMA_VERSION,
     planPrices: {
-      '30d': 9.90,
-      '90d': 28.00,
-      '180d': 53.00,
-      '365d': 95.00
+      '30d': 11.90,
+      '90d': 29.90,
+      '180d': 54.90,
+      '365d': 99.90
     },
-    monthlyPrice: 9.90,
+    monthlyPrice: 11.90,
     pricePending: false,
     supportWhatsapp: '',
     cpfTrials: {}, // cpfHash -> { cpfMasked, trialStartedAt, trialExpiresAt }
@@ -75,13 +79,14 @@ window.CineFluxBilling = (function () {
     merchantPixKey: '',
     merchantName: 'CINEFLUX STREAMING',
     merchantCity: 'SAO PAULO',
-    selectedPlan: '30d',
+    selectedPlan: '365d',
     selectedMethod: 'pix',
     pendingPlayAction: null,
     pixCountdown: 1800,
     pixTimerId: null,
     mpPollTimerId: null,
     activeMpPaymentId: '',
+    activeCheckoutUrl: '',
     activePixMode: 'direct-pix',
     pixRequestSeq: 0,
     onStatusChange: null
@@ -179,8 +184,8 @@ window.CineFluxBilling = (function () {
           }
           state.pricePending = Boolean(saved.pricePending);
         } else {
-          // Automatic clean migration from v1 ("valor em definição") to official 4 prepaid plans!
-          state.planPrices = { '30d': 9.90, '90d': 28.00, '180d': 53.00, '365d': 95.00 };
+          // Automatic clean migration to v3 official 4 prepaid plans (11.90 / 29.90 / 54.90 / 99.90)!
+          state.planPrices = { '30d': 11.90, '90d': 29.90, '180d': 54.90, '365d': 99.90 };
           state.pricePending = false;
         }
         state.monthlyPrice = state.planPrices['30d'];
@@ -404,6 +409,9 @@ window.CineFluxBilling = (function () {
       const months = p.days === 365 ? 12 : Math.max(1, Math.round(p.days / 30));
       const perMonth = p.price / months;
       const perMonthTxt = months > 1 ? `Equivale a ${formatBRL(perMonth)}/mês` : 'Acesso pré-pago · 30 dias';
+      const strikeHtml = (p.fullPrice && p.fullPrice > p.price)
+        ? `<span class="price-unit" style="text-decoration:line-through; opacity:0.65;">${formatBRL(p.fullPrice)}</span>`
+        : '';
       return `
         <button class="billing-plan-card ${isSelected ? 'active' : ''}" data-pick-plan="${p.id}" type="button">
           ${p.tag ? `<span class="plan-pop-tag ${p.tagGold ? 'tag-gold' : ''}">${p.tag}</span>` : ''}
@@ -412,13 +420,14 @@ window.CineFluxBilling = (function () {
             <span class="tech-badge tech-4k">${p.badge}</span>
           </div>
           <div class="billing-plan-price">
+            ${strikeHtml}
             <span class="price-big">${formatBRL(p.price)}</span>
           </div>
           <span class="plan-per-month">${perMonthTxt}</span>
           <ul class="billing-perks">
             <li>✓ Filmes, Séries &amp; Animes 4K</li>
             <li>✓ PC + Celular + Smart TV</li>
-            <li>✓ Sem renovação automática</li>
+            <li>✓ Liberação automática em segundos</li>
           </ul>
         </button>
       `;
@@ -488,13 +497,14 @@ window.CineFluxBilling = (function () {
 
     stopMpPolling();
     state.activeMpPaymentId = '';
+    state.activeCheckoutUrl = '';
 
     if (dom.pixAmountLabel) dom.pixAmountLabel.textContent = `${formatBRL(plan.price)} · ${plan.name}`;
     if (dom.pixLiveStatus && dom.pixLiveStatusText) {
       dom.pixLiveStatus.classList.remove('status-warn');
-      dom.pixLiveStatusText.textContent = 'Gerando QR Code PIX...';
+      dom.pixLiveStatusText.textContent = 'Preparando pagamento PIX seguro...';
     }
-    if (dom.pixCodeInput) dom.pixCodeInput.value = 'Gerando código PIX...';
+    if (dom.pixCodeInput) dom.pixCodeInput.value = 'Preparando pagamento...';
 
     if (!isServerOnline() || !user || !user.cpfHash) {
       renderDirectPixFallback(plan);
@@ -510,12 +520,48 @@ window.CineFluxBilling = (function () {
           cpfHash: user.cpfHash,
           cpfMasked: user.cpfMasked || '***.***.***-**',
           email: user.email || '',
+          phone: user.phone || '',
           name: user.name || 'Assinante'
         })
       });
       const data = await resp.json().catch(() => null);
       if (seq !== state.pixRequestSeq) return; // User switched plan while request was in flight
 
+      // MODE 1: Cakto Pay (Official Cakto Pay checkout — NEVER exposes owner personal name!)
+      if (resp.ok && data && data.ok && data.mode === 'cakto' && data.checkoutUrl) {
+        state.activePixMode = 'cakto';
+        state.activeCheckoutUrl = data.checkoutUrl;
+        const isTv = document.body.classList.contains('is-smart-tv');
+
+        if (dom.pixCodeInput) dom.pixCodeInput.value = data.checkoutUrl;
+        if (dom.pixAmountLabel) dom.pixAmountLabel.textContent = `${formatBRL(data.amount)} · ${data.plan.name}`;
+        if (dom.pixRecipientLabel) {
+          dom.pixRecipientLabel.textContent = 'Pagamento processado via Cakto Pay · PIX (qualquer banco) ou Cartão';
+        }
+        if (dom.pixLiveStatus && dom.pixLiveStatusText) {
+          dom.pixLiveStatus.classList.remove('status-warn');
+          dom.pixLiveStatusText.textContent = 'Aguardando pagamento — liberação automática em segundos após aprovar!';
+        }
+        if (dom.pixStepsText) {
+          dom.pixStepsText.innerHTML = isTv
+            ? '📱 <strong>Na Smart TV:</strong> aponte a câmera do celular para o QR Code ao lado para pagar via <strong>PIX (Cakto Pay)</strong>. Assim que aprovar, a TV libera sozinha na hora!'
+            : 'Clique no botão abaixo para abrir o pagamento <strong>PIX seguro (Cakto Pay)</strong> ou escaneie o QR Code com o celular. Assim que o PIX aprovar, seu acesso libera <strong>automaticamente</strong> no PC, Celular e Smart TV!';
+        }
+        if (dom.btnCheckPix) {
+          dom.btnCheckPix.textContent = isTv
+            ? '🔄 Já paguei no celular — Verificar agora'
+            : `⚡ Pagar ${formatBRL(data.amount)} via PIX (Cakto Pay)`;
+          dom.btnCheckPix.disabled = false;
+        }
+        if (dom.pixTimerLabel) dom.pixTimerLabel.textContent = '🔒 Checkout Cakto Pay';
+
+        const qrImgUrl = `https://api.qrserver.com/v1/create-qr-code/?size=210x210&margin=6&data=${encodeURIComponent(data.checkoutUrl)}`;
+        showQrImageOrCanvas(qrImgUrl, data.checkoutUrl);
+        startCaktoStatusPolling(user.cpfHash);
+        return;
+      }
+
+      // MODE 2: Direct QR PIX (AbacatePay v2 / Mercado Pago)
       if (resp.ok && data && data.ok && (data.mode === 'mercadopago' || data.mode === 'abacatepay') && data.qrCode) {
         state.activePixMode = 'mercadopago';
         state.activeMpPaymentId = data.paymentId;
@@ -570,6 +616,45 @@ window.CineFluxBilling = (function () {
       if (manualClick) window.CineFluxToast?.('Não foi possível verificar agora. Tente novamente em alguns segundos.');
     }
     return false;
+  }
+
+  async function pollCaktoUnlockOnce(cpfHash, manualClick = false) {
+    if (!cpfHash) return false;
+    try {
+      const r = await fetch('/api/cpf-trial/status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cpfHash })
+      });
+      const data = await r.json().catch(() => null);
+      if (r.ok && data && data.ok && data.subscription && data.subscription.active) {
+        const prevSub = state.subscriptionsByCpf[cpfHash];
+        const prevExp = (prevSub && prevSub.expiresAt) || 0;
+        if (!prevSub || !prevSub.active || (data.subscription.expiresAt || 0) > prevExp) {
+          stopMpPolling();
+          applyApprovedSubscription(data.subscription);
+          return true;
+        }
+      }
+      if (manualClick) {
+        window.CineFluxToast?.('⏳ Ainda aguardando confirmação do PIX na Cakto Pay. Assim que compensar, libera automaticamente!');
+      }
+    } catch {
+      if (manualClick) window.CineFluxToast?.('Não foi possível verificar agora. Tente novamente em alguns segundos.');
+    }
+    return false;
+  }
+
+  function startCaktoStatusPolling(cpfHash) {
+    stopMpPolling();
+    clearInterval(state.pixTimerId);
+    state.mpPollTimerId = setInterval(() => {
+      if (!dom.modal || dom.modal.hidden || state.activePixMode !== 'cakto') {
+        stopMpPolling();
+        return;
+      }
+      pollCaktoUnlockOnce(cpfHash, false);
+    }, 3500);
   }
 
   function startMpPolling(paymentId) {
@@ -841,24 +926,39 @@ window.CineFluxBilling = (function () {
       b.addEventListener('click', () => setPayMethod(b.dataset.payMethod));
     });
 
-    // PIX copy
+    // PIX / Checkout Link copy
     dom.btnCopyPix?.addEventListener('click', () => {
       const code = dom.pixCodeInput.value;
-      if (!code || code.startsWith('Gerando')) return;
+      if (!code || code.startsWith('Gerando') || code.startsWith('Preparando')) return;
       navigator.clipboard?.writeText(code).catch(() => {
         dom.pixCodeInput.select();
         document.execCommand?.('copy');
       });
       dom.btnCopyPix.textContent = '✓ Copiado!';
-      window.CineFluxToast?.('Código PIX Copia e Cola copiado! Abra o app do seu banco.');
+      window.CineFluxToast?.(state.activePixMode === 'cakto'
+        ? 'Link de pagamento PIX (Cakto Pay) copiado!'
+        : 'Código PIX Copia e Cola copiado! Abra o app do seu banco.');
       setTimeout(() => { dom.btnCopyPix.textContent = '📋 Copiar'; }, 2200);
     });
 
-    // Check MP PIX payment live OR retry creating automatic PIX charge
+    // Open Cakto Pay checkout OR check MP/Abacate PIX live
     dom.btnCheckPix?.addEventListener('click', async () => {
-      if (state.activePixMode === 'mercadopago' && state.activeMpPaymentId) {
+      if (state.activePixMode === 'cakto' && state.activeCheckoutUrl) {
+        const isTv = document.body.classList.contains('is-smart-tv');
+        const user = window.CineFluxAuth?.getCurrentUser?.();
+        if (isTv) {
+          dom.btnCheckPix.disabled = true;
+          dom.btnCheckPix.textContent = 'Verificando pagamento...';
+          if (user && user.cpfHash) await pollCaktoUnlockOnce(user.cpfHash, true);
+          dom.btnCheckPix.disabled = false;
+          dom.btnCheckPix.textContent = '🔄 Já paguei no celular — Verificar agora';
+        } else {
+          window.open(state.activeCheckoutUrl, '_blank', 'noopener');
+          window.CineFluxToast?.('⚡ Checkout PIX aberto! Assim que aprovar, volte aqui que o acesso já estará liberado.');
+        }
+      } else if (state.activePixMode === 'mercadopago' && state.activeMpPaymentId) {
         dom.btnCheckPix.disabled = true;
-        dom.btnCheckPix.textContent = 'Verificando no Mercado Pago...';
+        dom.btnCheckPix.textContent = 'Verificando pagamento...';
         await pollMpPaymentOnce(state.activeMpPaymentId, true);
         if (dom.btnCheckPix) {
           dom.btnCheckPix.disabled = false;
