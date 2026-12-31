@@ -687,27 +687,30 @@
             <span>·</span>
             <span>${item.year}</span>
             <span>·</span>
-            <span>${typeText}</span>
-            <span class="age-badge age-${item.rating}" style="margin-left:auto; height:18px; min-width:20px; font-size:0.65rem;">${item.rating}</span>
+            <span class="poster-type-txt">${typeText}</span>
+            <span class="age-badge age-${item.rating} poster-age-pill">${item.rating}</span>
           </div>
           <div class="poster-hover-actions">
             <button class="card-action-btn play-primary" data-play-id="${item.id}" type="button" title="Assistir agora" aria-label="Assistir ${item.title}">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
             </button>
             <button class="card-action-btn ${saved ? 'is-active' : ''}" data-list-id="${item.id}" type="button" title="${saved ? 'Remover da lista' : 'Adicionar à Minha Lista'}" aria-label="Minha Lista">
-              ${saved ? '✓' : '+'}
+              ${saved
+                ? '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>'
+                : '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>'
+              }
             </button>
             <button class="card-action-btn ${liked ? 'is-active' : ''}" data-like-id="${item.id}" type="button" title="Curtir" aria-label="Curtir">
-              👍
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="${liked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg>
             </button>
             ${isAdminUnlocked
-              ? `<button class="card-action-btn delete-action" data-admin-delete-id="${item.id}" type="button" title="Deletar filme (Administrador)" aria-label="Deletar ${item.title}">🗑</button>`
+              ? `<button class="card-action-btn delete-action" data-admin-delete-id="${item.id}" type="button" title="Deletar filme (Administrador)" aria-label="Deletar ${item.title}"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></button>`
               : isOwner
-                ? `<button class="card-action-btn delete-action" data-delete-custom-id="${item.id}" type="button" title="Apagar sua publicação anônima" aria-label="Apagar ${item.title}">🗑</button>`
+                ? `<button class="card-action-btn delete-action" data-delete-custom-id="${item.id}" type="button" title="Apagar sua publicação anônima" aria-label="Apagar ${item.title}"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></button>`
                 : ''
             }
             <button class="card-action-btn push-right" data-detail-id="${item.id}" type="button" title="Mais informações" aria-label="Detalhes">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="6 9 12 15 18 9"/></svg>
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
             </button>
           </div>
         </div>

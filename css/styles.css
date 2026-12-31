@@ -1949,8 +1949,8 @@ input:-webkit-autofill:focus {
 .poster-bottom-overlay {
   position: absolute;
   inset: auto 0 0 0;
-  padding: 46px 13px 13px;
-  background: linear-gradient(180deg, transparent 0%, rgba(7, 8, 13, 0.82) 48%, rgba(7, 8, 13, 0.98) 100%);
+  padding: 42px 11px 11px;
+  background: linear-gradient(180deg, transparent 0%, rgba(7, 8, 13, 0.84) 48%, rgba(7, 8, 13, 0.98) 100%);
   z-index: 2;
   display: flex;
   flex-direction: column;
@@ -1959,7 +1959,7 @@ input:-webkit-autofill:focus {
 
 .poster-title {
   font-family: var(--font-display);
-  font-size: 1rem;
+  font-size: 0.96rem;
   font-weight: 800;
   line-height: 1.15;
   color: #fff;
@@ -1970,23 +1970,38 @@ input:-webkit-autofill:focus {
 .poster-sub-meta {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 0.74rem;
+  gap: 4px;
+  font-size: 0.71rem;
   color: var(--text-secondary);
   white-space: nowrap;
+  min-width: 0;
+}
+
+.poster-type-txt {
   overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.poster-age-pill {
+  margin-left: auto;
+  flex-shrink: 0;
+  height: 18px;
+  min-width: 20px;
+  padding: 0 4px;
+  font-size: 0.62rem;
 }
 
 .similar-grid .poster-sub-meta {
-  gap: 4px;
-  font-size: 0.69rem;
+  gap: 3px;
+  font-size: 0.67rem;
 }
 
 /* Quick Hover Actions Bar */
 .poster-hover-actions {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
   max-height: 0;
   opacity: 0;
   overflow: hidden;
@@ -1996,23 +2011,42 @@ input:-webkit-autofill:focus {
 
 .poster-card:hover .poster-hover-actions,
 .poster-card:focus-within .poster-hover-actions {
-  max-height: 46px;
+  max-height: 44px;
   opacity: 1;
-  margin-top: 7px;
+  margin-top: 6px;
+  padding: 2px 0;
 }
 
 .card-action-btn {
-  width: 34px;
-  height: 34px;
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  aspect-ratio: 1 / 1;
+  padding: 0;
   border-radius: 50%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  line-height: 1;
   background: rgba(255, 255, 255, 0.14);
   border: 1px solid rgba(255, 255, 255, 0.28);
   color: #fff;
   backdrop-filter: blur(8px);
   transition: background var(--transition-fast), transform var(--transition-fast), border-color var(--transition-fast);
+}
+.card-action-btn svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  display: block;
+}
+.top10-item .card-action-btn {
+  flex: 0 0 27px;
+  width: 27px;
+  height: 27px;
+}
+.top10-item .poster-hover-actions {
+  gap: 4px;
 }
 .card-action-btn:hover {
   background: rgba(255, 255, 255, 0.28);

@@ -205,7 +205,26 @@ body.is-mobile-app .short-phone-frame {
 }
 
 body.is-mobile-app .poster-card {
-  flex: 0 0 142px;
+  flex: 0 0 150px;
+}
+body.is-mobile-app .poster-bottom-overlay {
+  padding: 34px 9px 9px;
+}
+body.is-mobile-app .poster-sub-meta {
+  font-size: 0.66rem;
+  gap: 3px;
+}
+body.is-mobile-app .poster-hover-actions {
+  gap: 3px;
+}
+body.is-mobile-app .card-action-btn {
+  flex: 0 0 23px;
+  width: 23px;
+  height: 23px;
+}
+body.is-mobile-app .card-action-btn svg {
+  width: 11px;
+  height: 11px;
 }
 body.is-mobile-app .continue-card {
   flex: 0 0 246px;
