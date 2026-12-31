@@ -696,62 +696,107 @@ window.CineFluxAdmin = (function () {
   }
 
   function renderFinanceTab(snap) {
-    const pixKey = snap.billing.merchantPixKey || 'pagamentos@cineflux.com.br';
-    const pixName = snap.billing.merchantName || 'CINEFLUX STREAMING';
     const pricing = window.CineFluxBilling?.getPricingConfig?.() || {
-      monthlyPrice: snap.billing.monthlyPrice || 19.9,
-      pricePending: snap.billing.pricePending !== false,
-      supportWhatsapp: snap.billing.supportWhatsapp || ''
+      planPrices: { '30d': 9.90, '90d': 28.00, '180d': 53.00, '365d': 95.00 },
+      supportWhatsapp: snap.billing.supportWhatsapp || '',
+      merchantPixKey: snap.billing.merchantPixKey || '',
+      merchantName: snap.billing.merchantName || 'CINEFLUX STREAMING'
     };
+    const prices = pricing.planPrices || { '30d': 9.90, '90d': 28.00, '180d': 53.00, '365d': 95.00 };
     const cpfCount = Object.keys(snap.billing.cpfTrials || {}).length;
+    const activeVipCount = Object.values(snap.billing.subscriptionsByCpf || {}).filter((s) => s && s.active && (!s.expiresAt || s.expiresAt > Date.now())).length;
 
     dom.content.innerHTML = `
       <div class="admin-section-head">
         <div>
           <span class="eyebrow-tag">FINANCEIRO &amp; RECEBIMENTOS</span>
-          <h2>Assinatura Mensal, 7 Dias Grátis por CPF (${cpfCount} CPFs) &amp; PIX</h2>
+          <h2>Planos Pré-Pagos, PIX Mercado Pago &amp; Códigos (${activeVipCount} VIPs · ${cpfCount} CPFs)</h2>
         </div>
       </div>
 
+      <div id="adm-mp-status-card" class="studio-server-info-strip" style="margin-top:0; margin-bottom:16px;">
+        ⚡ Verificando conexão do PIX Automático (Mercado Pago)...
+      </div>
+
       <div class="settings-card" style="margin-bottom:16px;">
-        <h3>💰 Valor da Assinatura Mensal (Após os 7 Dias Grátis por CPF)</h3>
-        <p class="settings-hint">Visitantes veem o catálogo livremente, mas só dão Play após cadastro com CPF (7 dias grátis por CPF). Defina o valor mensal quando decidir:</p>
-        <label class="checkbox-row" style="margin:8px 0 12px;">
-          <input id="adm-price-pending" type="checkbox" ${pricing.pricePending ? 'checked' : ''}>
-          <span>Ainda estou definindo o valor mensal (exibir "Valor mensal em definição" após os 7 dias)</span>
-        </label>
-        <div class="studio-grid-2">
+        <h3>💰 Valores dos 4 Planos Pré-Pagos (Após 7 Dias Grátis por CPF)</h3>
+        <p class="settings-hint">Os clientes podem pagar com PIX de <strong>qualquer banco</strong> (Nubank, Itaú, Bradesco, Caixa, Inter, Mercado Pago...). Editar aqui atualiza o site, o App Celular, a Smart TV e o valor cobrado no Mercado Pago na hora:</p>
+        <div class="studio-grid-4" style="margin-top:10px;">
           <div class="form-field">
-            <label for="adm-monthly-price">Valor Mensal Oficial (R$)</label>
-            <input id="adm-monthly-price" type="number" step="0.10" min="1" class="text-input" value="${Number(pricing.monthlyPrice || 19.9).toFixed(2)}" placeholder="Ex: 19.90">
+            <label for="adm-price-30d">1 Mês · 30 Dias (R$)</label>
+            <input id="adm-price-30d" type="number" step="0.10" min="1" class="text-input" value="${Number(prices['30d'] || 9.90).toFixed(2)}">
           </div>
           <div class="form-field">
-            <label for="adm-support-whats">WhatsApp para Assinatura (opcional)</label>
+            <label for="adm-price-90d">90 Dias · 3 Meses (R$)</label>
+            <input id="adm-price-90d" type="number" step="0.10" min="1" class="text-input" value="${Number(prices['90d'] || 28.00).toFixed(2)}">
+          </div>
+          <div class="form-field">
+            <label for="adm-price-180d">6 Meses · 180 Dias (R$)</label>
+            <input id="adm-price-180d" type="number" step="0.10" min="1" class="text-input" value="${Number(prices['180d'] || 53.00).toFixed(2)}">
+          </div>
+          <div class="form-field">
+            <label for="adm-price-365d">1 Ano · 365 Dias (R$)</label>
+            <input id="adm-price-365d" type="number" step="0.10" min="1" class="text-input" value="${Number(prices['365d'] || 95.00).toFixed(2)}">
+          </div>
+        </div>
+        <div class="studio-grid-2" style="margin-top:8px;">
+          <div class="form-field">
+            <label for="adm-support-whats">WhatsApp de Suporte / Comprovantes (opcional)</label>
             <input id="adm-support-whats" type="tel" class="text-input" value="${escapeHtml(pricing.supportWhatsapp || '')}" placeholder="Ex: (11) 99999-9999">
           </div>
+          <div class="form-field">
+            <label for="adm-pix-key">Chave PIX Direta (backup se Mercado Pago não conectado)</label>
+            <input id="adm-pix-key" type="text" class="text-input" value="${escapeHtml(pricing.merchantPixKey || '')}" placeholder="Chave aleatória, e-mail ou telefone">
+          </div>
+        </div>
+        <div class="form-field" style="margin-top:8px;">
+          <label for="adm-pix-name">Nome exibido no recebedor PIX</label>
+          <input id="adm-pix-name" type="text" class="text-input" value="${escapeHtml(pricing.merchantName || 'CINEFLUX STREAMING')}">
         </div>
         <div class="tmdb-actions-row">
-          <button id="btn-adm-save-price" class="btn btn-primary btn-sm" type="button">💾 Salvar Valor Mensal</button>
+          <button id="btn-adm-save-prepaid" class="btn btn-primary btn-sm" type="button">💾 Salvar Planos &amp; Dados PIX</button>
+          <button class="btn btn-glass btn-sm" data-adm-action="sim-expire" type="button">⏩ Testar Tela de Pagamento</button>
+          <button class="btn btn-ghost-sm" data-adm-action="sim-reset" type="button">🔄 Resetar Trial (7 Dias)</button>
+          <button class="btn btn-ghost-sm" data-adm-action="grant-7d" type="button">🎁 +7 Dias Grátis</button>
         </div>
       </div>
 
       <div class="settings-card" style="margin-bottom:16px;">
-        <h3>Sua Chave PIX Oficial no Checkout</h3>
-        <div class="studio-grid-2">
-          <div class="form-field">
-            <label for="adm-pix-key">Chave PIX (CPF, E-mail, Celular ou Aleatória)</label>
-            <input id="adm-pix-key" type="text" class="text-input" value="${escapeHtml(pixKey)}">
+        <div class="settings-card-head">
+          <h3>🎟️ Gerador de Códigos de Recarga (Estilo YouCine)</h3>
+          <span class="tech-badge tech-dub">USO ÚNICO · LIBERA NA HORA</span>
+        </div>
+        <p class="settings-hint">Gere códigos pré-pagos para vender no WhatsApp ou para revendedores. Quando o cliente digitar o código no site, celular ou Smart TV, o VIP ativa imediatamente e o código é queimado.</p>
+        <div class="studio-grid-4" style="margin-top:10px;">
+          <div class="form-field" style="grid-column: span 2;">
+            <label for="adm-rc-plan">Plano do Código</label>
+            <select id="adm-rc-plan" class="filter-select">
+              <option value="30d">1 Mês (30 Dias) — R$ ${Number(prices['30d'] || 9.90).toFixed(2).replace('.', ',')}</option>
+              <option value="90d">90 Dias (3 Meses) — R$ ${Number(prices['90d'] || 28.00).toFixed(2).replace('.', ',')}</option>
+              <option value="180d">6 Meses (180 Dias) — R$ ${Number(prices['180d'] || 53.00).toFixed(2).replace('.', ',')}</option>
+              <option value="365d">1 Ano (365 Dias) — R$ ${Number(prices['365d'] || 95.00).toFixed(2).replace('.', ',')}</option>
+            </select>
           </div>
           <div class="form-field">
-            <label for="adm-pix-name">Nome exibido no app do banco</label>
-            <input id="adm-pix-name" type="text" class="text-input" value="${escapeHtml(pixName)}">
+            <label for="adm-rc-qty">Quantidade</label>
+            <select id="adm-rc-qty" class="filter-select">
+              <option value="1" selected>1 código</option>
+              <option value="3">3 códigos</option>
+              <option value="5">5 códigos</option>
+              <option value="10">10 códigos</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="adm-rc-note">Cliente / Obs (opcional)</label>
+            <input id="adm-rc-note" type="text" class="text-input" placeholder="Ex: João PIX" maxlength="50">
           </div>
         </div>
         <div class="tmdb-actions-row">
-          <button id="btn-adm-save-pix" class="btn btn-primary btn-sm" type="button">Salvar Dados PIX</button>
-          <button class="btn btn-glass btn-sm" data-adm-action="sim-expire" type="button">⏩ Testar Paywall (Fim dos 7 Dias)</button>
-          <button class="btn btn-ghost-sm" data-adm-action="sim-reset" type="button">🔄 Resetar Trial para 7 Dias</button>
-          <button class="btn btn-ghost-sm" data-adm-action="grant-7d" type="button">🎁 Conceder +7 Dias Grátis</button>
+          <button id="btn-adm-create-rc" class="btn btn-primary btn-sm" type="button">🎟️ + Gerar Código de Recarga</button>
+          <button id="btn-adm-refresh-rc" class="btn btn-ghost-sm" type="button">🔄 Atualizar Lista</button>
+        </div>
+        <div id="adm-rc-list" class="admin-table-list" style="margin-top:12px;">
+          <p class="settings-hint">Carregando códigos de recarga...</p>
         </div>
       </div>
 
@@ -765,7 +810,7 @@ window.CineFluxAdmin = (function () {
                   <strong>#${escapeHtml(inv.code)} · ${escapeHtml(inv.planName)}</strong>
                   <span class="status-pill status-live">PAGO</span>
                 </div>
-                <p class="manage-meta">${escapeHtml(inv.method)} · Data: ${inv.date}</p>
+                <p class="manage-meta">${escapeHtml(inv.method)} · ${inv.cpfMasked ? `CPF ${escapeHtml(inv.cpfMasked)} · ` : ''}Data: ${inv.date}</p>
               </div>
               <strong style="font-family:var(--font-display); font-size:1.1rem; color:#86efac;">${escapeHtml(inv.amount)}</strong>
             </div>
@@ -774,36 +819,153 @@ window.CineFluxAdmin = (function () {
       </div>
     `;
 
-    document.getElementById('btn-adm-save-price')?.addEventListener('click', () => {
-      const pending = Boolean(document.getElementById('adm-price-pending')?.checked);
-      const val = parseFloat(String(document.getElementById('adm-monthly-price')?.value || '19.90').replace(',', '.'));
-      const whats = (document.getElementById('adm-support-whats')?.value || '').trim();
-      if (!pending && (!Number.isFinite(val) || val < 1)) {
-        return window.CineFluxToast?.('Digite um valor mensal válido (ex: 19.90).');
-      }
-      window.CineFluxBilling?.setMonthlyPricing({
-        monthlyPrice: Number.isFinite(val) && val >= 1 ? val : 19.9,
-        pricePending: pending,
-        supportWhatsapp: whats
+    // Check live Mercado Pago status from server
+    const mpCard = document.getElementById('adm-mp-status-card');
+    const isHttp = window.location.protocol.startsWith('http') && window.location.hostname !== 'cineflux.local';
+    if (mpCard && isHttp) {
+      fetch('/api/network', { cache: 'no-store' }).then((r) => r.ok ? r.json() : null).then((net) => {
+        if (!net) return;
+        if (net.mpConfigured) {
+          mpCard.innerHTML = '🟢 <strong>PIX Automático Mercado Pago ATIVO!</strong> Clientes pagam de qualquer banco (Nubank, Itaú, Bradesco, Caixa, Inter...), o dinheiro cai na sua conta <strong>Mercado Pago</strong> e a plataforma libera PC + Celular + Smart TV sozinha em ~3 segundos!';
+        } else {
+          mpCard.innerHTML = '🟡 <strong>PIX Automático aguardando conexão com o Mercado Pago (MP_ACCESS_TOKEN no Render).</strong> Assim que conectar sua conta Mercado Pago, a liberação fica 100% automática. Enquanto isso, seus 4 planos + Códigos de Recarga abaixo já funcionam normalmente!';
+        }
+      }).catch(() => {});
+    }
+
+    // Save 4 Prepaid Prices + WhatsApp + Fallback PIX Key
+    document.getElementById('btn-adm-save-prepaid')?.addEventListener('click', () => {
+      const parseVal = (id, def) => {
+        const v = parseFloat(String(document.getElementById(id)?.value || def).replace(',', '.'));
+        return (Number.isFinite(v) && v >= 1) ? Number(v.toFixed(2)) : def;
+      };
+      const planPrices = {
+        '30d': parseVal('adm-price-30d', 9.90),
+        '90d': parseVal('adm-price-90d', 28.00),
+        '180d': parseVal('adm-price-180d', 53.00),
+        '365d': parseVal('adm-price-365d', 95.00)
+      };
+      const supportWhatsapp = (document.getElementById('adm-support-whats')?.value || '').trim();
+      const merchantPixKey = (document.getElementById('adm-pix-key')?.value || '').trim();
+      const merchantName = (document.getElementById('adm-pix-name')?.value || 'CINEFLUX STREAMING').trim();
+
+      window.CineFluxBilling?.setPrepaidPricing({
+        planPrices,
+        supportWhatsapp,
+        merchantPixKey,
+        merchantName
       });
-      recordAudit(pending ? 'Definiu assinatura mensal como "Valor em definição"' : `Definiu valor mensal para R$ ${val.toFixed(2)}`);
-      window.CineFluxToast?.(pending ? '✅ Checkout ajustado para "Valor mensal em definição"!' : `✅ Valor mensal atualizado para R$ ${val.toFixed(2)}/mês!`);
+      recordAudit(`Atualizou planos pré-pagos: 30d R$${planPrices['30d']} / 90d R$${planPrices['90d']} / 6m R$${planPrices['180d']} / 1a R$${planPrices['365d']}`);
+      window.CineFluxToast?.('✅ Os 4 planos pré-pagos e dados PIX foram salvos em toda a plataforma!');
       renderFinanceTab(readPlatformSnapshot());
     });
 
-    document.getElementById('btn-adm-save-pix')?.addEventListener('click', () => {
-      const k = document.getElementById('adm-pix-key').value.trim();
-      const n = document.getElementById('adm-pix-name').value.trim();
-      if (!k) return window.CineFluxToast?.('Digite uma chave PIX válida.');
-      const b = JSON.parse(localStorage.getItem('cineflux_billing_v1') || '{}');
-      b.merchantPixKey = k;
-      if (n) b.merchantName = n.toUpperCase();
-      localStorage.setItem('cineflux_billing_v1', JSON.stringify(b));
-      document.getElementById('settings-pix-key').value = k;
-      document.getElementById('settings-pix-name').value = b.merchantName || n;
-      document.getElementById('btn-save-pix-config')?.click();
-      recordAudit(`Atualizou chave PIX do recebedor para ${k}`);
+    // Load & render Recharge Codes from server
+    async function loadRechargeCodesList() {
+      const listEl = document.getElementById('adm-rc-list');
+      if (!listEl) return;
+      if (!isHttp) {
+        listEl.innerHTML = '<p class="settings-hint">Conecte-se ao servidor online para gerar códigos de recarga.</p>';
+        return;
+      }
+      try {
+        const r = await fetch('/api/recharge/list', { cache: 'no-store' });
+        const data = await r.json();
+        const codes = (data && Array.isArray(data.codes)) ? data.codes : [];
+        if (!codes.length) {
+          listEl.innerHTML = '<p class="settings-hint">Nenhum código de recarga gerado ainda. Escolha o plano acima e clique em "+ Gerar Código de Recarga".</p>';
+          return;
+        }
+        listEl.innerHTML = codes.map((c) => {
+          const isActive = c.status === 'active';
+          const created = c.createdAt ? new Date(c.createdAt).toLocaleDateString('pt-BR') : '';
+          const priceTxt = `R$ ${Number(c.price || 0).toFixed(2).replace('.', ',')}`;
+          const waText = `🎟️ Seu Código de Recarga CINEFLUX (${c.planName}):\n\n*${c.code}*\n\nComo ativar:\n1. Abra o CINEFLUX (site, app celular ou Smart TV)\n2. Clique em Renovar / Assinar -> aba "Código de Recarga"\n3. Digite *${c.code}* e clique em Ativar!\n\nAproveite! 🎬`;
+          return `
+            <div class="manage-item-row ${isActive ? '' : 'report-resolved'}">
+              <div class="manage-info">
+                <div class="manage-title-line">
+                  <span class="admin-recharge-chip">${escapeHtml(c.code)}</span>
+                  <span class="status-pill ${isActive ? 'status-live' : 'status-local'}">${isActive ? 'DISPONÍVEL' : 'USADO'}</span>
+                  <span class="tech-badge tech-violet">${escapeHtml(c.planName)} · ${priceTxt}</span>
+                </div>
+                <p class="manage-meta">
+                  Criado em ${created}${c.note ? ` · Obs: ${escapeHtml(c.note)}` : ''}${!isActive && c.redeemedByCpfMasked ? ` · Ativado por CPF ${escapeHtml(c.redeemedByCpfMasked)}` : ''}
+                </p>
+              </div>
+              <div class="manage-actions">
+                ${isActive ? `<button class="btn btn-glass btn-sm" data-rc-copy="${escapeHtml(c.code)}" type="button">📋 Copiar</button>` : ''}
+                ${isActive ? `<a class="btn btn-primary btn-sm" href="https://wa.me/?text=${encodeURIComponent(waText)}" target="_blank" rel="noopener">💬 Whats</a>` : ''}
+                ${isActive ? `<button class="btn btn-ghost-sm manage-del-btn" data-rc-del="${escapeHtml(c.code)}" type="button">🗑</button>` : ''}
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        listEl.querySelectorAll('[data-rc-copy]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const code = btn.dataset.rcCopy;
+            navigator.clipboard?.writeText(code).catch(() => {});
+            btn.textContent = '✓ Copiado!';
+            window.CineFluxToast?.(`Código ${code} copiado!`);
+            setTimeout(() => { btn.textContent = '📋 Copiar'; }, 2000);
+          });
+        });
+
+        listEl.querySelectorAll('[data-rc-del]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const code = btn.dataset.rcDel;
+            await fetch('/api/recharge/delete', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ code })
+            }).catch(() => {});
+            window.CineFluxToast?.(`Código ${code} removido.`);
+            loadRechargeCodesList();
+          });
+        });
+      } catch {
+        listEl.innerHTML = '<p class="settings-hint">Erro ao carregar códigos de recarga.</p>';
+      }
+    }
+
+    document.getElementById('btn-adm-create-rc')?.addEventListener('click', async () => {
+      const btn = document.getElementById('btn-adm-create-rc');
+      const planId = document.getElementById('adm-rc-plan')?.value || '30d';
+      const count = parseInt(document.getElementById('adm-rc-qty')?.value || '1', 10);
+      const note = (document.getElementById('adm-rc-note')?.value || '').trim();
+      btn.disabled = true;
+      btn.textContent = 'Gerando...';
+      try {
+        const resp = await fetch('/api/recharge/create', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ planId, count, note })
+        });
+        const data = await resp.json();
+        if (resp.ok && data && data.ok && data.codes && data.codes.length) {
+          const first = data.codes[0].code;
+          navigator.clipboard?.writeText(data.codes.map((c) => c.code).join('\n')).catch(() => {});
+          recordAudit(`Gerou ${data.codes.length} código(s) de recarga (${planId})`);
+          window.CineFluxToast?.(data.codes.length === 1
+            ? `🎟️ Código ${first} gerado e copiado!`
+            : `🎟️ ${data.codes.length} códigos gerados e copiados!`);
+          const noteEl = document.getElementById('adm-rc-note');
+          if (noteEl) noteEl.value = '';
+          loadRechargeCodesList();
+        } else {
+          window.CineFluxToast?.((data && data.error) || 'Não foi possível gerar o código.');
+        }
+      } catch {
+        window.CineFluxToast?.('Erro de conexão ao gerar código.');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '🎟️ + Gerar Código de Recarga';
+      }
     });
+
+    document.getElementById('btn-adm-refresh-rc')?.addEventListener('click', loadRechargeCodesList);
+    loadRechargeCodesList();
   }
 
   function renderModerationTab(snap) {

@@ -3725,6 +3725,22 @@ body.is-smart-tv .player-subtitle-box.sub-lg { font-size: 20px; }
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
+.billing-plans-grid.prepaid-4-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.billing-plan-card {
+  cursor: pointer;
+}
+.plan-pop-tag.tag-gold {
+  background: linear-gradient(135deg, #d97706, #f59e0b);
+  color: #111;
+}
+.plan-per-month {
+  font-size: 0.72rem;
+  color: #c4b5fd;
+  font-weight: 600;
+}
 
 .billing-plan-card {
   position: relative;
@@ -3817,6 +3833,9 @@ body.is-smart-tv .player-subtitle-box.sub-lg { font-size: 20px; }
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid var(--border-subtle);
 }
+.billing-method-tabs.billing-method-tabs-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
 
 .pay-panel {
   margin-top: 16px;
@@ -3840,12 +3859,88 @@ body.is-smart-tv .player-subtitle-box.sub-lg { font-size: 20px; }
   align-items: center;
   gap: 8px;
 }
-.pix-qr-box canvas {
+.pix-qr-box canvas,
+.pix-qr-img {
   width: 170px;
   height: 170px;
   border-radius: 12px;
   background: #fff;
+  padding: 6px;
+  object-fit: contain;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.pix-live-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 11px;
+  border-radius: 99px;
+  background: rgba(34, 197, 94, 0.12);
+  border: 1px solid rgba(34, 197, 94, 0.34);
+  color: #86efac;
+  font-size: 0.76rem;
+  font-weight: 700;
+  align-self: flex-start;
+}
+.pix-live-status.status-warn {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.38);
+  color: #fde68a;
+}
+.pix-pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+  animation: pixPulse 1.4s ease-in-out infinite;
+}
+@keyframes pixPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.72); }
+}
+.pix-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.recharge-redeem-box {
+  padding: 18px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.recharge-redeem-head strong {
+  display: block;
+  font-size: 1rem;
+  margin-bottom: 4px;
+}
+.recharge-redeem-head p {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+.recharge-code-input {
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 800;
+  font-size: 0.96rem !important;
+  color: #fff !important;
+}
+.admin-recharge-chip {
+  font-family: monospace;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 3px 9px;
+  border-radius: 8px;
+  background: rgba(124, 58, 237, 0.22);
+  border: 1px solid rgba(167, 139, 250, 0.45);
+  color: #e9d5ff;
+  font-size: 0.88rem;
 }
 .pix-timer {
   font-size: 0.74rem;
@@ -4028,14 +4123,24 @@ body.is-smart-tv .player-subtitle-box.sub-lg { font-size: 20px; }
   color: #fde68a;
 }
 
+@media (max-width: 920px) {
+  .billing-plans-grid.prepaid-4-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 760px) {
   .billing-plans-grid,
+  .billing-plans-grid.prepaid-4-grid,
   .pix-grid,
   .card-checkout-grid {
     grid-template-columns: 1fr;
   }
   .billing-method-tabs {
     grid-template-columns: 1fr;
+  }
+  .billing-method-tabs.billing-method-tabs-2 {
+    grid-template-columns: 1fr 1fr;
   }
   .card-mini-grid {
     grid-template-columns: 1fr 1fr;

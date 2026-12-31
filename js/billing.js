@@ -1,61 +1,89 @@
 /**
- * CINEFLUX — 7-Day Free Trial & Subscription Checkout Module (PIX, Credit Card, Boleto)
- * - Automatically grants every new visitor/account 7 full days of free streaming.
- * - Tracks remaining days/hours in localStorage and displays a sleek navbar trial pill.
- * - Automatically enforces payment gate after 7 days (on site entry and when pressing Play).
- * - Supports authentic Brazilian PIX BR Code (EMV + CRC16), Credit/Debit Card with live
- *   card preview & masks, and Boleto Bancário.
- * - Includes an Admin Test Panel in Settings to simulate Day 8 (trial expired), reset 7 days,
- *   and configure the site owner's real PIX receiving key.
+ * CINEFLUX — 7-Day Free Trial per CPF + 4 Prepaid Plans + Mercado Pago Automatic PIX + Recharge Codes
+ * - Visitors browse the entire catalog freely; pressing Play requires registration with CPF (7 free days per CPF).
+ * - After 7 free days, users choose one of 4 prepaid plans:
+ *     • 1 Mês (30 dias)   — R$ 9,90
+ *     • 90 Dias (3 meses) — R$ 28,00
+ *     • 6 Meses (180 d)   — R$ 53,00
+ *     • 1 Ano (365 dias)  — R$ 95,00
+ * - Supports Official Mercado Pago PIX API (auto-unlock via Webhook + 3s polling across PC, Phone & Smart TV)
+ *   AND YouCine-style single-use Recharge Codes (CF-30D-XXXXXX) created in CINEADMIN.
  */
 window.CineFluxBilling = (function () {
   const STORAGE_KEY = 'cineflux_billing_v1';
   const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const PRICING_SCHEMA_VERSION = 2;
 
-  const PLANS = {
-    basic: {
-      id: 'basic',
-      name: 'Básico HD',
-      monthlyPrice: 19.9,
-      annualPrice: 15.9,
-      badge: '1080p',
-      perks: ['Full HD 1080p', '1 tela simultânea', 'Dublado & Legendado']
+  const BASE_PLANS = [
+    {
+      id: '30d',
+      name: '1 Mês (30 Dias)',
+      shortName: '1 Mês',
+      days: 30,
+      defaultPrice: 9.90,
+      badge: '30 DIAS',
+      tag: '',
+      tagGold: false
     },
-    standard: {
-      id: 'standard',
-      name: 'Padrão 4K',
-      monthlyPrice: 29.9,
-      annualPrice: 23.9,
-      badge: '4K UHD',
-      perks: ['4K Ultra HD', '2 telas simultâneas', 'Sem anúncios · Perfis']
+    {
+      id: '90d',
+      name: '90 Dias (3 Meses)',
+      shortName: '90 Dias',
+      days: 90,
+      defaultPrice: 28.00,
+      badge: '3 MESES',
+      tag: 'ECONOMIZE 6%',
+      tagGold: false
     },
-    premium: {
-      id: 'premium',
-      name: 'Premium VIP',
-      monthlyPrice: 39.9,
-      annualPrice: 31.9,
-      badge: '4K + DOLBY',
-      recommended: true,
-      perks: ['4K UHD + Dolby Vision', '4 telas simultâneas', 'Estúdio + Downloads VIP']
+    {
+      id: '180d',
+      name: '6 Meses (180 Dias)',
+      shortName: '6 Meses',
+      days: 180,
+      defaultPrice: 53.00,
+      badge: '6 MESES',
+      tag: 'MAIS POPULAR',
+      tagGold: false
+    },
+    {
+      id: '365d',
+      name: '1 Ano (365 Dias)',
+      shortName: '1 Ano',
+      days: 365,
+      defaultPrice: 95.00,
+      badge: '365 DIAS',
+      tag: 'MELHOR VALOR',
+      tagGold: true
     }
-  };
+  ];
 
   const state = {
-    monthlyPrice: 19.9,
-    pricePending: true, // Admin is still defining the monthly price — editable anytime in CINEADMIN!
+    pricingSchemaVersion: PRICING_SCHEMA_VERSION,
+    planPrices: {
+      '30d': 9.90,
+      '90d': 28.00,
+      '180d': 53.00,
+      '365d': 95.00
+    },
+    monthlyPrice: 9.90,
+    pricePending: false,
     supportWhatsapp: '',
     cpfTrials: {}, // cpfHash -> { cpfMasked, trialStartedAt, trialExpiresAt }
-    subscriptionsByCpf: {}, // cpfHash -> { active, planName, method, paidAmount, activatedAt, renewsAt, invoiceCode }
+    subscriptionsByCpf: {}, // cpfHash -> { active, planId, planName, days, method, paidAmount, activatedAt, expiresAt, renewsAt, invoiceCode }
     invoices: [],
-    merchantPixKey: 'pagamentos@cineflux.com.br',
+    merchantPixKey: '',
     merchantName: 'CINEFLUX STREAMING',
     merchantCity: 'SAO PAULO',
-    selectedPlan: 'monthly',
-    selectedCycle: 'monthly',
+    selectedPlan: '30d',
     selectedMethod: 'pix',
     pendingPlayAction: null,
-    pixCountdown: 900,
+    pixCountdown: 1800,
     pixTimerId: null,
+    mpPollTimerId: null,
+    activeMpPaymentId: '',
+    activePixMode: 'direct-pix',
+    pixRequestSeq: 0,
     onStatusChange: null
   };
 
@@ -71,48 +99,33 @@ window.CineFluxBilling = (function () {
     dom.stepCheckout = document.getElementById('billing-step-checkout');
     dom.stepSuccess = document.getElementById('billing-step-success');
 
-    dom.cycleBtns = document.querySelectorAll('[data-billing-cycle]');
     dom.plansGrid = document.getElementById('billing-plans-grid');
     dom.pricePendingBox = document.getElementById('billing-price-pending-box');
     dom.paySection = document.getElementById('billing-pay-section');
     dom.methodBtns = document.querySelectorAll('[data-pay-method]');
 
     dom.panelPix = document.getElementById('pay-panel-pix');
-    dom.panelCard = document.getElementById('pay-panel-card');
-    dom.panelBoleto = document.getElementById('pay-panel-boleto');
+    dom.panelCode = document.getElementById('pay-panel-code');
 
     // PIX elements
+    dom.pixQrImg = document.getElementById('pix-qr-img');
     dom.pixCanvas = document.getElementById('pix-qr-canvas');
     dom.pixCodeInput = document.getElementById('pix-copy-code');
     dom.pixAmountLabel = document.getElementById('pix-amount-label');
     dom.pixRecipientLabel = document.getElementById('pix-recipient-label');
     dom.pixTimerLabel = document.getElementById('pix-timer-label');
+    dom.pixLiveStatus = document.getElementById('pix-live-status');
+    dom.pixLiveStatusText = document.getElementById('pix-live-status-text');
+    dom.pixStepsText = document.getElementById('pix-steps-text');
     dom.btnCopyPix = document.getElementById('btn-copy-pix');
-    dom.btnConfirmPix = document.getElementById('btn-confirm-pix');
+    dom.btnCheckPix = document.getElementById('btn-check-pix');
+    dom.btnPixWhatsapp = document.getElementById('btn-pix-whatsapp');
 
-    // Card elements
-    dom.cardPreviewBrand = document.getElementById('card-preview-brand');
-    dom.cardPreviewNumber = document.getElementById('card-preview-number');
-    dom.cardPreviewHolder = document.getElementById('card-preview-holder');
-    dom.cardPreviewExp = document.getElementById('card-preview-exp');
-    dom.cardNumber = document.getElementById('pay-card-number');
-    dom.cardHolder = document.getElementById('pay-card-holder');
-    dom.cardExp = document.getElementById('pay-card-exp');
-    dom.cardCvv = document.getElementById('pay-card-cvv');
-    dom.cardCpf = document.getElementById('pay-card-cpf');
-    dom.cardError = document.getElementById('pay-card-error');
-    dom.formCard = document.getElementById('form-pay-card');
-    dom.btnSubmitCard = document.getElementById('btn-submit-card');
-
-    // Boleto elements
-    dom.boletoName = document.getElementById('pay-boleto-name');
-    dom.boletoCpf = document.getElementById('pay-boleto-cpf');
-    dom.boletoLine = document.getElementById('boleto-barcode-line');
-    dom.boletoDue = document.getElementById('boleto-due-date');
-    dom.boletoAmount = document.getElementById('boleto-amount-label');
-    dom.btnCopyBoleto = document.getElementById('btn-copy-boleto');
-    dom.btnConfirmBoleto = document.getElementById('btn-confirm-boleto');
-    dom.boletoError = document.getElementById('pay-boleto-error');
+    // Recharge Code elements
+    dom.formRedeemCode = document.getElementById('form-redeem-code');
+    dom.inputRechargeCode = document.getElementById('input-recharge-code');
+    dom.btnRedeemCode = document.getElementById('btn-redeem-code');
+    dom.rechargeCodeError = document.getElementById('recharge-code-error');
 
     // Success screen
     dom.successPlan = document.getElementById('billing-success-plan');
@@ -131,31 +144,60 @@ window.CineFluxBilling = (function () {
     dom.btnSimCancelSub = document.getElementById('btn-sim-cancel-sub');
   }
 
+  function isServerOnline() {
+    return (window.location.protocol === 'http:' || window.location.protocol === 'https:') &&
+      window.location.hostname !== 'cineflux.local';
+  }
+
+  function getPlansList() {
+    return BASE_PLANS.map((p) => ({
+      ...p,
+      price: Number(state.planPrices[p.id]) >= 1 ? Number(state.planPrices[p.id]) : p.defaultPrice
+    }));
+  }
+
+  function getSelectedPlanObj() {
+    const list = getPlansList();
+    return list.find((p) => p.id === state.selectedPlan) || list[0];
+  }
+
+  function formatBRL(value) {
+    return Number(value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  }
+
   /* ========================================================================
-     PERSISTENCE & 7-DAY TRIAL CALCULATIONS
+     PERSISTENCE & 7-DAY TRIAL / PREPAID VIP CALCULATIONS
      ======================================================================== */
   function loadState() {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
       if (saved && typeof saved === 'object') {
-        if (typeof saved.monthlyPrice === 'number' && saved.monthlyPrice > 0) {
-          state.monthlyPrice = saved.monthlyPrice;
+        const isV2 = Number(saved.pricingSchemaVersion || 0) >= PRICING_SCHEMA_VERSION;
+        if (isV2 && saved.planPrices && typeof saved.planPrices === 'object') {
+          for (const p of BASE_PLANS) {
+            const v = Number(saved.planPrices[p.id]);
+            state.planPrices[p.id] = (Number.isFinite(v) && v >= 1) ? Number(v.toFixed(2)) : p.defaultPrice;
+          }
+          state.pricePending = Boolean(saved.pricePending);
+        } else {
+          // Automatic clean migration from v1 ("valor em definição") to official 4 prepaid plans!
+          state.planPrices = { '30d': 9.90, '90d': 28.00, '180d': 53.00, '365d': 95.00 };
+          state.pricePending = false;
         }
-        if (typeof saved.pricePending === 'boolean') {
-          state.pricePending = saved.pricePending;
-        }
+        state.monthlyPrice = state.planPrices['30d'];
         if (typeof saved.supportWhatsapp === 'string') {
           state.supportWhatsapp = saved.supportWhatsapp;
         }
         state.cpfTrials = (saved.cpfTrials && typeof saved.cpfTrials === 'object') ? saved.cpfTrials : {};
         state.subscriptionsByCpf = (saved.subscriptionsByCpf && typeof saved.subscriptionsByCpf === 'object') ? saved.subscriptionsByCpf : {};
         state.invoices = Array.isArray(saved.invoices) ? saved.invoices : [];
-        if (saved.merchantPixKey) state.merchantPixKey = saved.merchantPixKey;
+        if (typeof saved.merchantPixKey === 'string') state.merchantPixKey = saved.merchantPixKey;
         if (saved.merchantName) state.merchantName = saved.merchantName;
+        if (!isV2) saveState();
       } else {
         saveState();
       }
-    } catch (e) {
+    } catch {
       state.cpfTrials = {};
       state.subscriptionsByCpf = {};
     }
@@ -164,7 +206,9 @@ window.CineFluxBilling = (function () {
   function saveState() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        monthlyPrice: state.monthlyPrice,
+        pricingSchemaVersion: PRICING_SCHEMA_VERSION,
+        planPrices: state.planPrices,
+        monthlyPrice: state.planPrices['30d'],
         pricePending: state.pricePending,
         supportWhatsapp: state.supportWhatsapp,
         cpfTrials: state.cpfTrials,
@@ -173,9 +217,7 @@ window.CineFluxBilling = (function () {
         merchantPixKey: state.merchantPixKey,
         merchantName: state.merchantName
       }));
-    } catch (e) {
-      // ignore storage errors
-    }
+    } catch {}
   }
 
   function getCpfTrialRecord(cpfHash) {
@@ -187,7 +229,6 @@ window.CineFluxBilling = (function () {
     if (!cpfHash) return;
     const now = Date.now();
     const prev = state.cpfTrials[cpfHash];
-    // Preserve original trial timestamps unless explicitly updated by server/admin
     state.cpfTrials[cpfHash] = {
       cpfMasked: info.cpfMasked || (prev && prev.cpfMasked) || '***.***.***-**',
       trialStartedAt: info.trialStartedAt != null ? info.trialStartedAt : (prev ? prev.trialStartedAt : now),
@@ -197,35 +238,32 @@ window.CineFluxBilling = (function () {
     syncNavbarAndSettingsUI();
   }
 
+  function syncServerSubscription(cpfHash, sub) {
+    if (!cpfHash || !sub || !sub.active) return;
+    state.subscriptionsByCpf[cpfHash] = sub;
+    saveState();
+    syncNavbarAndSettingsUI();
+    if (typeof state.onStatusChange === 'function') state.onStatusChange(getStatus());
+  }
+
   function getStatusForUser(user) {
     const now = Date.now();
     if (!user) {
-      return {
-        mode: 'guest',
-        canWatch: false,
-        requiresAuth: true,
-        daysLeft: 7,
-        hoursLeft: 0
-      };
+      return { mode: 'guest', canWatch: false, requiresAuth: true, daysLeft: 7, hoursLeft: 0 };
     }
-
     if (!user.cpfHash) {
-      return {
-        mode: 'needs-cpf',
-        canWatch: false,
-        requiresCpf: true,
-        daysLeft: 0,
-        hoursLeft: 0
-      };
+      return { mode: 'needs-cpf', canWatch: false, requiresCpf: true, daysLeft: 0, hoursLeft: 0 };
     }
 
     const sub = state.subscriptionsByCpf[user.cpfHash];
-    if (sub && sub.active) {
+    if (sub && sub.active && (!sub.expiresAt || sub.expiresAt > now)) {
+      const vipMsLeft = sub.expiresAt ? Math.max(0, sub.expiresAt - now) : (30 * DAY_MS);
+      const vipDaysLeft = Math.max(1, Math.ceil(vipMsLeft / DAY_MS));
       return {
         mode: 'subscribed',
         canWatch: true,
-        daysLeft: 0,
-        hoursLeft: 0,
+        daysLeft: vipDaysLeft,
+        hoursLeft: Math.ceil(vipMsLeft / (60 * 60 * 1000)),
         cpfMasked: user.cpfMasked || sub.cpfMasked || '***.***.***-**',
         subscription: sub
       };
@@ -235,13 +273,11 @@ window.CineFluxBilling = (function () {
     const trialEndsAt = (rec && rec.trialExpiresAt) || user.trialExpiresAt || ((user.trialStartedAt || now) + SEVEN_DAYS_MS);
     const msLeft = trialEndsAt - now;
     if (msLeft > 0) {
-      const daysLeft = Math.ceil(msLeft / (24 * 60 * 60 * 1000));
-      const hoursLeft = Math.ceil(msLeft / (60 * 60 * 1000));
       return {
         mode: 'trial',
         canWatch: true,
-        daysLeft,
-        hoursLeft,
+        daysLeft: Math.ceil(msLeft / DAY_MS),
+        hoursLeft: Math.ceil(msLeft / (60 * 60 * 1000)),
         trialEndsAt,
         cpfMasked: user.cpfMasked || (rec && rec.cpfMasked) || '***.***.***-**'
       };
@@ -262,16 +298,8 @@ window.CineFluxBilling = (function () {
     return getStatusForUser(user);
   }
 
-  function getSelectedPrice() {
-    return Number(state.monthlyPrice) > 0 ? Number(state.monthlyPrice) : 19.9;
-  }
-
-  function formatBRL(value) {
-    return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-  }
-
   /* ========================================================================
-     AUTHENTIC BRAZILIAN PIX BR CODE (EMV + CRC16-CCITT) & QR RENDERER
+     BRAZILIAN PIX EMV BR CODE (FALLBACK BEFORE MP_ACCESS_TOKEN IS CONNECTED)
      ======================================================================== */
   function tlv(id, value) {
     const len = String(value.length).padStart(2, '0');
@@ -305,7 +333,7 @@ window.CineFluxBilling = (function () {
       tlv('26', merchantAccount) +
       tlv('52', '0000') +
       tlv('53', '986') +
-      tlv('54', amount.toFixed(2)) +
+      tlv('54', Number(amount).toFixed(2)) +
       tlv('58', 'BR') +
       tlv('59', cleanName) +
       tlv('60', cleanCity) +
@@ -315,8 +343,7 @@ window.CineFluxBilling = (function () {
     return payloadNoCrc + crc16CCITT(payloadNoCrc);
   }
 
-  // Crisp deterministic QR-style visual matrix rendered locally on Canvas (works 100% offline)
-  function drawPixQrMatrix(canvas, text) {
+  function drawFallbackCanvasQr(canvas, text) {
     if (!canvas) return;
     const size = 25;
     const scale = 6;
@@ -325,10 +352,8 @@ window.CineFluxBilling = (function () {
     canvas.width = dim;
     canvas.height = dim;
     const ctx = canvas.getContext('2d');
-
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, dim, dim);
-
     const drawFinder = (gx, gy) => {
       for (let r = 0; r < 7; r++) {
         for (let c = 0; c < 7; c++) {
@@ -341,26 +366,20 @@ window.CineFluxBilling = (function () {
         }
       }
     };
-
     drawFinder(0, 0);
     drawFinder(size - 7, 0);
     drawFinder(0, size - 7);
-
-    // Deterministic hash stream from PIX payload
     let seed = 2166136261;
     for (let i = 0; i < text.length; i++) {
       seed ^= text.charCodeAt(i);
       seed = Math.imul(seed, 16777619);
     }
-
     const inReserved = (r, c) =>
       (r < 8 && c < 8) || (r < 8 && c >= size - 8) || (r >= size - 8 && c < 8);
-
     ctx.fillStyle = '#090a0f';
     for (let r = 0; r < size; r++) {
       for (let c = 0; c < size; c++) {
         if (inReserved(r, c)) continue;
-        // Timing lines
         if (r === 6 || c === 6) {
           if ((r + c) % 2 === 0) ctx.fillRect(pad + c * scale, pad + r * scale, scale, scale);
           continue;
@@ -368,132 +387,269 @@ window.CineFluxBilling = (function () {
         seed ^= seed << 13;
         seed ^= seed >>> 17;
         seed ^= seed << 5;
-        if ((seed & 1) === 1) {
-          ctx.fillRect(pad + c * scale, pad + r * scale, scale, scale);
-        }
+        if ((seed & 1) === 1) ctx.fillRect(pad + c * scale, pad + r * scale, scale, scale);
       }
     }
   }
 
   /* ========================================================================
-     CARD & CPF MASKS & VALIDATORS
-     ======================================================================== */
-  function formatCardNumber(val) {
-    return (val || '').replace(/\D/g, '').slice(0, 16).replace(/(\d{4})(?=\d)/g, '$1 ');
-  }
-
-  function formatExpiry(val) {
-    const d = (val || '').replace(/\D/g, '').slice(0, 4);
-    if (d.length <= 2) return d;
-    return `${d.slice(0, 2)}/${d.slice(2)}`;
-  }
-
-  function formatCPF(val) {
-    const d = (val || '').replace(/\D/g, '').slice(0, 11);
-    if (d.length <= 3) return d;
-    if (d.length <= 6) return `${d.slice(0, 3)}.${d.slice(3)}`;
-    if (d.length <= 9) return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6)}`;
-    return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}`;
-  }
-
-  function detectCardBrand(digits) {
-    if (/^4/.test(digits)) return 'VISA';
-    if (/^(5[1-5]|2[2-7])/.test(digits)) return 'MASTERCARD';
-    if (/^(34|37)/.test(digits)) return 'AMEX';
-    if (/^(4011|4312|4389|5041|5067|509|6277|6362|650)/.test(digits)) return 'ELO';
-    return 'CARTÃO';
-  }
-
-  function generateBoletoLine(amount) {
-    const cents = String(Math.round(amount * 100)).padStart(10, '0');
-    return `34191.79001 01043.510047 91020.150008 4 9821${cents}`;
-  }
-
-  /* ========================================================================
-     UI RENDERING (Plans, PIX, Card Preview, Boleto, Navbar Pill, Settings)
+     UI RENDERING: 4 PREPAID PLAN CARDS + LIVE MERCADO PAGO PIX
      ======================================================================== */
   function renderPlans() {
-    const price = getSelectedPrice();
-    dom.plansGrid.classList.add('single-monthly-grid');
-    dom.plansGrid.innerHTML = `
-      <div class="billing-plan-card active" style="cursor:default;">
-        <span class="plan-pop-tag">7 DIAS GRÁTIS POR CPF</span>
-        <div class="plan-card-top">
-          <strong>Assinatura Mensal CINEFLUX</strong>
-          <span class="tech-badge tech-4k">ACESSO TOTAL · 4K</span>
-        </div>
-        <div class="billing-plan-price">
-          ${state.pricePending
-            ? '<span class="price-big" style="font-size:1.55rem;">Valor mensal em definição</span>'
-            : `<span class="price-big">${formatBRL(price)}</span><span class="price-unit">/mês</span>`
-          }
-        </div>
-        <span class="price-note">${state.pricePending ? 'Após os 7 dias grátis por CPF, será cobrado o valor mensal oficial.' : 'Cobrado mensalmente após os 7 dias gratuitos por CPF · Cancele quando quiser.'}</span>
-        <ul class="billing-perks">
-          <li>✓ Catálogo completo de Filmes, Séries &amp; Animes em Full HD / 4K</li>
-          <li>✓ Dublado PT-BR &amp; Legendado · Sem limite de plays</li>
-          <li>✓ Sincronizado entre PC e App Android</li>
-          <li>✓ 7 dias gratuitos no primeiro cadastro por CPF</li>
-        </ul>
-      </div>
-    `;
+    const plans = getPlansList();
+    dom.plansGrid.classList.remove('single-monthly-grid');
+    dom.plansGrid.classList.add('prepaid-4-grid');
 
-    if (dom.pricePendingBox && dom.paySection) {
-      if (state.pricePending) {
-        const waDigits = (state.supportWhatsapp || '').replace(/\D/g, '');
-        const waBtn = waDigits.length >= 10
-          ? `<a class="btn btn-primary btn-sm" href="https://wa.me/${waDigits.startsWith('55') ? waDigits : '55' + waDigits}?text=${encodeURIComponent('Olá! Meus 7 dias grátis no CINEFLUX terminaram e quero ativar a assinatura mensal.')}" target="_blank" rel="noopener">💬 Falar no WhatsApp para Assinar</a>`
-          : '';
-        dom.pricePendingBox.innerHTML = `
-          <strong>⏳ Valor da Assinatura Mensal em Definição</strong>
-          <p>O valor mensal oficial está sendo definido pela administração do CINEFLUX. Assim que for publicado, o pagamento por PIX, Cartão e Boleto ficará liberado automaticamente aqui.</p>
-          ${waBtn}
-        `;
-        dom.pricePendingBox.hidden = false;
-        dom.paySection.hidden = true;
-      } else {
-        dom.pricePendingBox.hidden = true;
-        dom.paySection.hidden = false;
-        updatePaymentSummaries();
-      }
-    } else {
-      updatePaymentSummaries();
+    dom.plansGrid.innerHTML = plans.map((p) => {
+      const isSelected = p.id === state.selectedPlan;
+      const months = p.days === 365 ? 12 : Math.max(1, Math.round(p.days / 30));
+      const perMonth = p.price / months;
+      const perMonthTxt = months > 1 ? `Equivale a ${formatBRL(perMonth)}/mês` : 'Acesso pré-pago · 30 dias';
+      return `
+        <button class="billing-plan-card ${isSelected ? 'active' : ''}" data-pick-plan="${p.id}" type="button">
+          ${p.tag ? `<span class="plan-pop-tag ${p.tagGold ? 'tag-gold' : ''}">${p.tag}</span>` : ''}
+          <div class="plan-card-top">
+            <strong>${p.shortName}</strong>
+            <span class="tech-badge tech-4k">${p.badge}</span>
+          </div>
+          <div class="billing-plan-price">
+            <span class="price-big">${formatBRL(p.price)}</span>
+          </div>
+          <span class="plan-per-month">${perMonthTxt}</span>
+          <ul class="billing-perks">
+            <li>✓ Filmes, Séries &amp; Animes 4K</li>
+            <li>✓ PC + Celular + Smart TV</li>
+            <li>✓ Sem renovação automática</li>
+          </ul>
+        </button>
+      `;
+    }).join('');
+
+    if (dom.pricePendingBox) dom.pricePendingBox.hidden = true;
+    if (dom.paySection) dom.paySection.hidden = false;
+  }
+
+  function stopMpPolling() {
+    clearInterval(state.mpPollTimerId);
+    state.mpPollTimerId = null;
+  }
+
+  function showQrImageOrCanvas(imgSrc, fallbackCode) {
+    if (dom.pixQrImg && imgSrc) {
+      dom.pixQrImg.onerror = () => {
+        dom.pixQrImg.hidden = true;
+        if (dom.pixCanvas) {
+          dom.pixCanvas.hidden = false;
+          drawFallbackCanvasQr(dom.pixCanvas, fallbackCode);
+        }
+      };
+      dom.pixQrImg.onload = () => {
+        dom.pixQrImg.hidden = false;
+        if (dom.pixCanvas) dom.pixCanvas.hidden = true;
+      };
+      dom.pixQrImg.src = imgSrc;
+    } else if (dom.pixCanvas) {
+      if (dom.pixQrImg) dom.pixQrImg.hidden = true;
+      dom.pixCanvas.hidden = false;
+      drawFallbackCanvasQr(dom.pixCanvas, fallbackCode);
     }
   }
 
-  function updatePaymentSummaries() {
-    const amount = getSelectedPrice();
+  function renderDirectPixFallback(plan) {
+    state.activePixMode = 'direct-pix';
+    state.activeMpPaymentId = '';
+    stopMpPolling();
 
-    // Update PIX
+    const amount = plan.price;
     const pixCode = buildPixPayload(amount);
-    dom.pixCodeInput.value = pixCode;
-    dom.pixAmountLabel.textContent = `${formatBRL(amount)} · Assinatura Mensal CINEFLUX`;
-    dom.pixRecipientLabel.textContent = `Recebedor: ${state.merchantName} · Chave: ${state.merchantPixKey}`;
-    drawPixQrMatrix(dom.pixCanvas, pixCode);
+    if (dom.pixCodeInput) dom.pixCodeInput.value = pixCode;
+    if (dom.pixAmountLabel) dom.pixAmountLabel.textContent = `${formatBRL(amount)} · ${plan.name}`;
+    if (dom.pixRecipientLabel) {
+      dom.pixRecipientLabel.textContent = state.merchantPixKey
+        ? `Recebedor: ${state.merchantName} · Chave: ${state.merchantPixKey}`
+        : 'Pague com PIX de qualquer banco (Nubank, Itaú, Bradesco, Caixa, Inter, Mercado Pago...)';
+    }
+    if (dom.pixLiveStatus && dom.pixLiveStatusText) {
+      dom.pixLiveStatus.classList.add('status-warn');
+      dom.pixLiveStatusText.textContent = 'PIX Direto · Envie o comprovante para receber seu Código de Recarga (ou conecte o Mercado Pago para aprovação em 3s)';
+    }
+    if (dom.pixStepsText) {
+      dom.pixStepsText.innerHTML = 'Pague usando <strong>qualquer banco</strong> pelo QR Code ou Copia e Cola acima. Depois, insira seu <strong>Código de Recarga (CF-...)</strong> na aba ao lado para liberar na hora!';
+    }
+    if (dom.btnCheckPix) {
+      dom.btnCheckPix.textContent = '🎟️ Inserir Código de Recarga';
+      dom.btnCheckPix.disabled = false;
+    }
 
-    // Update Card button
-    dom.btnSubmitCard.textContent = `Pagar ${formatBRL(amount)}/mês com Cartão`;
+    const waDigits = (state.supportWhatsapp || '').replace(/\D/g, '');
+    if (dom.btnPixWhatsapp) {
+      if (waDigits.length >= 10) {
+        const user = window.CineFluxAuth?.getCurrentUser?.();
+        const msg = `Olá! Acabei de fazer o PIX de ${formatBRL(amount)} pelo plano CINEFLUX ${plan.name} (CPF ${user?.cpfMasked || ''}). Segue o comprovante para receber meu Código de Recarga!`;
+        dom.btnPixWhatsapp.href = `https://wa.me/${waDigits.startsWith('55') ? waDigits : '55' + waDigits}?text=${encodeURIComponent(msg)}`;
+        dom.btnPixWhatsapp.hidden = false;
+      } else {
+        dom.btnPixWhatsapp.hidden = true;
+      }
+    }
 
-    // Update Boleto
-    const due = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toLocaleDateString('pt-BR');
-    dom.boletoLine.value = generateBoletoLine(amount);
-    dom.boletoDue.textContent = due;
-    dom.boletoAmount.textContent = formatBRL(amount);
+    const qrImgUrl = state.merchantPixKey
+      ? `https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=6&data=${encodeURIComponent(pixCode)}`
+      : '';
+    showQrImageOrCanvas(qrImgUrl, pixCode);
+    startPixCountdown(1800);
+  }
+
+  async function requestPixChargeForSelectedPlan() {
+    const plan = getSelectedPlanObj();
+    const user = window.CineFluxAuth ? window.CineFluxAuth.getCurrentUser() : null;
+    const seq = ++state.pixRequestSeq;
+
+    stopMpPolling();
+    state.activeMpPaymentId = '';
+
+    if (dom.pixAmountLabel) dom.pixAmountLabel.textContent = `${formatBRL(plan.price)} · ${plan.name}`;
+    if (dom.pixLiveStatus && dom.pixLiveStatusText) {
+      dom.pixLiveStatus.classList.remove('status-warn');
+      dom.pixLiveStatusText.textContent = 'Gerando QR Code PIX...';
+    }
+    if (dom.pixCodeInput) dom.pixCodeInput.value = 'Gerando código PIX...';
+    if (dom.btnPixWhatsapp) dom.btnPixWhatsapp.hidden = true;
+
+    if (!isServerOnline() || !user || !user.cpfHash) {
+      renderDirectPixFallback(plan);
+      return;
+    }
+
+    try {
+      const resp = await fetch('/api/pay/pix/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          planId: plan.id,
+          cpfHash: user.cpfHash,
+          cpfMasked: user.cpfMasked || '***.***.***-**',
+          email: user.email || '',
+          name: user.name || 'Assinante'
+        })
+      });
+      const data = await resp.json().catch(() => null);
+      if (seq !== state.pixRequestSeq) return; // User switched plan while request was in flight
+
+      if (resp.ok && data && data.ok && data.mode === 'mercadopago' && data.qrCode) {
+        state.activePixMode = 'mercadopago';
+        state.activeMpPaymentId = data.paymentId;
+
+        if (dom.pixCodeInput) dom.pixCodeInput.value = data.qrCode;
+        if (dom.pixAmountLabel) dom.pixAmountLabel.textContent = `${formatBRL(data.amount)} · ${data.plan.name}`;
+        if (dom.pixRecipientLabel) {
+          dom.pixRecipientLabel.textContent = 'Pague de qualquer banco · Recebimento Oficial via Mercado Pago';
+        }
+        if (dom.pixLiveStatus && dom.pixLiveStatusText) {
+          dom.pixLiveStatus.classList.remove('status-warn');
+          dom.pixLiveStatusText.textContent = 'Aguardando confirmação automática do PIX (~3s após pagar)...';
+        }
+        if (dom.pixStepsText) {
+          dom.pixStepsText.innerHTML = 'Abra o app de <strong>qualquer banco</strong> (Nubank, Itaú, Bradesco, Caixa, Inter, PicPay, Mercado Pago...), escaneie o QR Code ou use o <strong>PIX Copia e Cola</strong>. A liberação no PC, Celular e Smart TV acontece <strong>automaticamente</strong>!';
+        }
+        if (dom.btnCheckPix) {
+          dom.btnCheckPix.textContent = '🔄 Já paguei — Verificar agora';
+          dom.btnCheckPix.disabled = false;
+        }
+        if (dom.btnPixWhatsapp) dom.btnPixWhatsapp.hidden = true;
+
+        const base64Src = data.qrCodeBase64
+          ? `data:image/png;base64,${data.qrCodeBase64}`
+          : `https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=6&data=${encodeURIComponent(data.qrCode)}`;
+        showQrImageOrCanvas(base64Src, data.qrCode);
+        startPixCountdown(1800);
+        startMpPolling(data.paymentId);
+        return;
+      }
+    } catch {}
+
+    if (seq === state.pixRequestSeq) {
+      renderDirectPixFallback(plan);
+    }
+  }
+
+  async function pollMpPaymentOnce(paymentId, manualClick = false) {
+    if (!paymentId) return false;
+    try {
+      const r = await fetch(`/api/pay/pix/status?id=${encodeURIComponent(paymentId)}`, { cache: 'no-store' });
+      const data = await r.json().catch(() => null);
+      if (r.ok && data && data.ok && data.status === 'approved' && data.subscription) {
+        stopMpPolling();
+        applyApprovedSubscription(data.subscription);
+        return true;
+      }
+      if (manualClick) {
+        window.CineFluxToast?.('⏳ Pagamento ainda aguardando confirmação do banco. Assim que compensar, libera na hora!');
+      }
+    } catch {
+      if (manualClick) window.CineFluxToast?.('Não foi possível verificar agora. Tente novamente em alguns segundos.');
+    }
+    return false;
+  }
+
+  function startMpPolling(paymentId) {
+    stopMpPolling();
+    state.mpPollTimerId = setInterval(() => {
+      if (!dom.modal || dom.modal.hidden || state.activeMpPaymentId !== paymentId) {
+        stopMpPolling();
+        return;
+      }
+      pollMpPaymentOnce(paymentId, false);
+    }, 3500);
+  }
+
+  function applyApprovedSubscription(sub) {
+    const user = window.CineFluxAuth ? window.CineFluxAuth.getCurrentUser() : null;
+    if (user && user.cpfHash && sub) {
+      state.subscriptionsByCpf[user.cpfHash] = sub;
+      if (sub.invoiceCode && !state.invoices.some((i) => i && i.code === sub.invoiceCode)) {
+        state.invoices.unshift({
+          code: sub.invoiceCode,
+          date: sub.activatedAt || new Date().toLocaleDateString('pt-BR'),
+          planName: sub.planName,
+          cpfMasked: sub.cpfMasked || user.cpfMasked || '***.***.***-**',
+          method: sub.method || 'PIX Mercado Pago',
+          amount: formatBRL(sub.paidAmount || 0)
+        });
+      }
+      saveState();
+    }
+
+    clearInterval(state.pixTimerId);
+    stopMpPolling();
+    syncNavbarAndSettingsUI();
+
+    if (dom.modal && !dom.modal.hidden) {
+      dom.statusBanner.hidden = true;
+      dom.stepCheckout.hidden = true;
+      dom.stepSuccess.hidden = false;
+      dom.successPlan.textContent = `${sub.planName} · ${formatBRL(sub.paidAmount || 0)}`;
+      dom.successDetails.textContent = `Ativado via ${sub.method} · Comprovante #${sub.invoiceCode} · Válido até ${sub.renewsAt} no PC, Celular e Smart TV!`;
+    }
+
+    if (typeof state.onStatusChange === 'function') state.onStatusChange(getStatus());
+    window.CineFluxToast?.(`👑 Acesso VIP liberado até ${sub.renewsAt}!`);
   }
 
   function setPayMethod(method) {
-    state.selectedMethod = method;
-    dom.methodBtns.forEach((b) => b.classList.toggle('active', b.dataset.payMethod === method));
-    dom.panelPix.hidden = method !== 'pix';
-    dom.panelCard.hidden = method !== 'card';
-    dom.panelBoleto.hidden = method !== 'boleto';
-    dom.cardError.hidden = true;
-    dom.boletoError.hidden = true;
+    state.selectedMethod = method === 'code' ? 'code' : 'pix';
+    dom.methodBtns.forEach((b) => b.classList.toggle('active', b.dataset.payMethod === state.selectedMethod));
+    if (dom.panelPix) dom.panelPix.hidden = state.selectedMethod !== 'pix';
+    if (dom.panelCode) dom.panelCode.hidden = state.selectedMethod !== 'code';
+    if (dom.rechargeCodeError) dom.rechargeCodeError.hidden = true;
+    if (state.selectedMethod === 'code' && dom.inputRechargeCode) {
+      setTimeout(() => dom.inputRechargeCode.focus(), 40);
+    }
   }
 
-  function startPixCountdown() {
+  function startPixCountdown(seconds = 1800) {
     clearInterval(state.pixTimerId);
-    state.pixCountdown = 900;
+    state.pixCountdown = seconds;
     const renderTick = () => {
       const mins = String(Math.floor(state.pixCountdown / 60)).padStart(2, '0');
       const secs = String(state.pixCountdown % 60).padStart(2, '0');
@@ -520,14 +676,14 @@ window.CineFluxBilling = (function () {
         dom.navBillingText.textContent = '🪪 Confirmar CPF (7d grátis)';
       } else if (status.mode === 'subscribed') {
         dom.navBillingPill.classList.add('pill-vip');
-        dom.navBillingText.textContent = '👑 Assinante Mensal';
+        dom.navBillingText.textContent = `👑 VIP · ${status.daysLeft}d`;
       } else if (status.mode === 'trial') {
         dom.navBillingPill.classList.add(status.daysLeft <= 2 ? 'pill-urgent' : 'pill-trial');
         const label = status.daysLeft === 1 ? 'Último dia grátis' : `${status.daysLeft} dias grátis`;
         dom.navBillingText.textContent = `🎁 ${label}`;
       } else {
         dom.navBillingPill.classList.add('pill-expired');
-        dom.navBillingText.textContent = '🔒 Assinar Mensal';
+        dom.navBillingText.textContent = '🔒 Renovar PIX';
       }
     }
 
@@ -539,32 +695,29 @@ window.CineFluxBilling = (function () {
         dom.settingsTrialStatus.textContent = 'CPF pendente — confirme seu CPF para ativar os 7 dias grátis';
         dom.settingsTrialStatus.className = 'status-pill status-expired';
       } else if (status.mode === 'subscribed') {
-        dom.settingsTrialStatus.textContent = `Assinatura Mensal Ativa (Renova em ${status.subscription.renewsAt})`;
+        dom.settingsTrialStatus.textContent = `VIP Ativo (${status.subscription.planName} · válido até ${status.subscription.renewsAt})`;
         dom.settingsTrialStatus.className = 'status-pill status-live';
       } else if (status.mode === 'trial') {
         dom.settingsTrialStatus.textContent = `Teste Grátis (${status.cpfMasked}): ${status.daysLeft} ${status.daysLeft === 1 ? 'dia restante' : 'dias restantes'} de 7`;
         dom.settingsTrialStatus.className = 'status-pill status-local';
       } else {
-        dom.settingsTrialStatus.textContent = `Teste de 7 dias encerrado (${status.cpfMasked}) — Assinatura mensal necessária`;
+        dom.settingsTrialStatus.textContent = `Teste de 7 dias encerrado (${status.cpfMasked}) — Escolha um pacote pré-pago`;
         dom.settingsTrialStatus.className = 'status-pill status-expired';
       }
     }
 
-    if (dom.btnSimCancelSub) {
-      dom.btnSimCancelSub.hidden = status.mode !== 'subscribed';
-    }
+    if (dom.btnSimCancelSub) dom.btnSimCancelSub.hidden = status.mode !== 'subscribed';
     if (dom.settingsPixKey) dom.settingsPixKey.value = state.merchantPixKey;
     if (dom.settingsPixName) dom.settingsPixName.value = state.merchantName;
   }
 
   /* ========================================================================
-     OPEN / CLOSE CHECKOUT MODAL & PAYMENT COMPLETION
+     OPEN / CLOSE CHECKOUT MODAL & ACCESS GUARD
      ======================================================================== */
   function openModal(options = {}) {
     if (!dom.modal) cacheDom();
     const status = getStatus();
 
-    // Unregistered visitors clicking the trial pill go straight to Registration!
     if (status.mode === 'guest') {
       window.CineFluxAuth?.openModal('register', 'email', {
         reason: options.onSuccessPlay ? 'play' : 'trial',
@@ -584,33 +737,32 @@ window.CineFluxBilling = (function () {
 
     if (status.mode === 'expired') {
       dom.statusBanner.className = 'billing-banner banner-expired';
-      dom.statusBanner.innerHTML = `🔒 <strong>Seus 7 dias gratuitos neste CPF (${status.cpfMasked}) encerraram.</strong> Ative a Assinatura Mensal para continuar assistindo sem limites.`;
-      dom.heading.textContent = 'Ative sua Assinatura Mensal';
-      dom.subheading.textContent = state.pricePending
-        ? 'O teste gratuito de 7 dias por CPF terminou. A assinatura mensal libera todo o catálogo.'
-        : 'Liberação imediata via PIX, Cartão ou Boleto após confirmação.';
+      dom.statusBanner.innerHTML = `🔒 <strong>Seus 7 dias gratuitos neste CPF (${status.cpfMasked}) encerraram.</strong> Escolha um pacote pré-pago via PIX ou Código de Recarga para liberar na hora!`;
+      dom.heading.textContent = 'Escolha seu Plano Pré-Pago';
+      dom.subheading.textContent = 'Pague via PIX de qualquer banco (aprovação automática) ou use um Código de Recarga.';
     } else if (status.mode === 'subscribed') {
       dom.statusBanner.className = 'billing-banner banner-vip';
-      dom.statusBanner.innerHTML = `👑 <strong>Assinatura Mensal ativa!</strong> CPF ${status.cpfMasked} · Próxima renovação em ${status.subscription.renewsAt}.`;
-      dom.heading.textContent = 'Minha Assinatura CINEFLUX';
-      dom.subheading.textContent = 'Seu acesso total está liberado no PC e no aplicativo do celular.';
+      dom.statusBanner.innerHTML = `👑 <strong>Acesso VIP ativo (${status.daysLeft} dias restantes)!</strong> CPF ${status.cpfMasked} · Válido até ${status.subscription.renewsAt}. Comprar outro pacote soma mais dias!`;
+      dom.heading.textContent = 'Minha Assinatura & Recarga VIP';
+      dom.subheading.textContent = 'Seu acesso está liberado no PC, Celular e Smart TV. Você pode somar mais dias quando quiser.';
     } else {
       dom.statusBanner.className = 'billing-banner banner-trial';
-      dom.statusBanner.innerHTML = `🎁 <strong>Você ainda tem ${status.daysLeft} ${status.daysLeft === 1 ? 'dia grátis' : 'dias grátis'} neste CPF (${status.cpfMasked})!</strong> Aproveite à vontade — após os 7 dias, continua na assinatura mensal.`;
-      dom.heading.textContent = 'Assinatura Mensal CINEFLUX';
-      dom.subheading.textContent = '7 dias grátis por CPF no cadastro · após o período gratuito, assinatura mensal.';
+      dom.statusBanner.innerHTML = `🎁 <strong>Você ainda tem ${status.daysLeft} ${status.daysLeft === 1 ? 'dia grátis' : 'dias grátis'} neste CPF (${status.cpfMasked})!</strong> Já pode garantir seu pacote pré-pago abaixo quando quiser.`;
+      dom.heading.textContent = 'Planos Pré-Pagos CINEFLUX';
+      dom.subheading.textContent = 'Sem fidelidade e sem cobrança surpresa · PIX de qualquer banco ou Código de Recarga.';
     }
 
     renderPlans();
-    setPayMethod(state.selectedMethod);
-    startPixCountdown();
+    setPayMethod(options.method || state.selectedMethod);
 
     dom.modal.hidden = false;
     document.body.classList.add('no-scroll');
+    requestPixChargeForSelectedPlan();
   }
 
   function closeModal() {
     clearInterval(state.pixTimerId);
+    stopMpPolling();
     if (dom.modal) dom.modal.hidden = true;
     state.pendingPlayAction = null;
     syncBodyScroll();
@@ -629,59 +781,7 @@ window.CineFluxBilling = (function () {
     document.body.classList.toggle('no-scroll', anyOpen);
   }
 
-  function completeSubscription(methodLabel) {
-    const user = window.CineFluxAuth ? window.CineFluxAuth.getCurrentUser() : null;
-    if (!user || !user.cpfHash) {
-      window.CineFluxToast?.('Faça login com seu CPF antes de concluir a assinatura.');
-      return;
-    }
-    const amount = getSelectedPrice();
-    const renewsAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toLocaleDateString('pt-BR');
-    const invoiceCode = `CF-${Math.floor(100000 + Math.random() * 900000)}`;
-
-    const sub = {
-      active: true,
-      planId: 'monthly',
-      planName: 'Assinatura Mensal CINEFLUX',
-      cycle: 'monthly',
-      method: methodLabel,
-      paidAmount: amount,
-      cpfMasked: user.cpfMasked || '***.***.***-**',
-      activatedAt: new Date().toLocaleDateString('pt-BR'),
-      renewsAt,
-      invoiceCode
-    };
-
-    state.subscriptionsByCpf[user.cpfHash] = sub;
-    state.invoices.unshift({
-      code: invoiceCode,
-      date: sub.activatedAt,
-      planName: sub.planName,
-      cpfMasked: sub.cpfMasked,
-      method: methodLabel,
-      amount: formatBRL(amount)
-    });
-
-    saveState();
-    clearInterval(state.pixTimerId);
-    syncNavbarAndSettingsUI();
-
-    dom.statusBanner.hidden = true;
-    dom.stepCheckout.hidden = true;
-    dom.stepSuccess.hidden = false;
-    dom.successPlan.textContent = `${sub.planName} · ${formatBRL(amount)}/mês`;
-    dom.successDetails.textContent = `Pago via ${methodLabel} · Comprovante #${invoiceCode} · Próxima renovação em ${renewsAt}.`;
-
-    if (typeof state.onStatusChange === 'function') state.onStatusChange(getStatus());
-    window.CineFluxToast?.(`Pagamento confirmado! Assinatura Mensal liberada.`);
-  }
-
-  /* ========================================================================
-     ACCESS GUARD (Registration + 7-Day Free Trial per CPF — Play-Only Gate!)
-     Visitors can browse the full catalog freely, but MUST register to Play!
-     ======================================================================== */
   function ensureCanWatch(onAllowedPlay) {
-    // Allow platform owner when CINEADMIN is actively unlocked
     if (window.CineFluxAdmin && window.CineFluxAdmin.isAdminUnlocked()) {
       if (typeof onAllowedPlay === 'function') onAllowedPlay();
       return true;
@@ -689,7 +789,6 @@ window.CineFluxBilling = (function () {
 
     const status = getStatus();
 
-    // 1. Visitor not signed in -> on Smart TV open instant QR Code Login; on PC/Phone open Register modal!
     if (status.mode === 'guest') {
       if (document.body.classList.contains('is-smart-tv') && window.CineFluxTvLogin) {
         window.CineFluxTvLogin.openTvQrModal({
@@ -707,28 +806,24 @@ window.CineFluxBilling = (function () {
       return false;
     }
 
-    // 2. Legacy signed-in account without CPF yet -> prompt CPF once
     if (status.mode === 'needs-cpf') {
       window.CineFluxAuth?.openCpfLinkModal(() => ensureCanWatch(onAllowedPlay));
       window.CineFluxToast?.('🪪 Informe seu CPF para liberar seus 7 dias grátis e dar Play!');
       return false;
     }
 
-    // 3. Active 7-day CPF trial OR Active Monthly Subscription -> PLAY!
     if (status.canWatch) {
       window.CineFluxAuth?.syncCurrentUserTrialFromServer?.();
       if (typeof onAllowedPlay === 'function') onAllowedPlay();
       return true;
     }
 
-    // 4. 7-day free trial expired for this CPF -> Monthly Paywall!
     openModal({ onSuccessPlay: onAllowedPlay });
-    window.CineFluxToast?.('🔒 Seus 7 dias grátis neste CPF encerraram. Ative a assinatura mensal para continuar assistindo!');
+    window.CineFluxToast?.('🔒 Seus 7 dias grátis neste CPF encerraram. Escolha seu pacote pré-pago para continuar assistindo!');
     return false;
   }
 
   function checkEntryPaywall() {
-    // Visitors browsing the catalog are NEVER blocked on entry; only expired logged-in accounts see paywall when playing
     syncNavbarAndSettingsUI();
   }
 
@@ -736,8 +831,8 @@ window.CineFluxBilling = (function () {
      EVENT BINDINGS
      ======================================================================== */
   function bindEvents() {
-    dom.btnClose.addEventListener('click', closeModal);
-    dom.modal.addEventListener('click', (e) => { if (e.target === dom.modal) closeModal(); });
+    dom.btnClose?.addEventListener('click', closeModal);
+    dom.modal?.addEventListener('click', (e) => { if (e.target === dom.modal) closeModal(); });
 
     dom.navBillingPill?.addEventListener('click', () => openModal());
     document.getElementById('btn-mobile-billing')?.addEventListener('click', () => {
@@ -750,175 +845,124 @@ window.CineFluxBilling = (function () {
       openModal();
     });
 
-    // Cycle switcher (Mensal / Anual)
-    dom.cycleBtns.forEach((b) => {
-      b.addEventListener('click', () => {
-        state.selectedCycle = b.dataset.billingCycle;
-        renderPlans();
-      });
-    });
-
-    // Plan selection
-    dom.plansGrid.addEventListener('click', (e) => {
+    // Plan selection (4 Prepaid Cards)
+    dom.plansGrid?.addEventListener('click', (e) => {
       const card = e.target.closest('[data-pick-plan]');
       if (!card) return;
-      state.selectedPlan = card.dataset.pickPlan;
+      const nextId = card.dataset.pickPlan;
+      if (nextId === state.selectedPlan) return;
+      state.selectedPlan = nextId;
       renderPlans();
+      requestPixChargeForSelectedPlan();
     });
 
-    // Payment method tabs
+    // Payment method tabs (PIX / Recharge Code)
     dom.methodBtns.forEach((b) => {
       b.addEventListener('click', () => setPayMethod(b.dataset.payMethod));
     });
 
-    // PIX copy & confirm
-    dom.btnCopyPix.addEventListener('click', () => {
+    // PIX copy
+    dom.btnCopyPix?.addEventListener('click', () => {
       const code = dom.pixCodeInput.value;
+      if (!code || code.startsWith('Gerando')) return;
       navigator.clipboard?.writeText(code).catch(() => {
         dom.pixCodeInput.select();
         document.execCommand?.('copy');
       });
       dom.btnCopyPix.textContent = '✓ Copiado!';
-      window.CineFluxToast?.('Código PIX Copia e Cola copiado!');
+      window.CineFluxToast?.('Código PIX Copia e Cola copiado! Abra o app do seu banco.');
       setTimeout(() => { dom.btnCopyPix.textContent = '📋 Copiar'; }, 2200);
     });
 
-    dom.btnConfirmPix.addEventListener('click', () => {
-      dom.btnConfirmPix.disabled = true;
-      dom.btnConfirmPix.textContent = 'Verificando PIX...';
-      setTimeout(() => {
-        dom.btnConfirmPix.disabled = false;
-        dom.btnConfirmPix.textContent = '✓ Já fiz o PIX — Liberar Acesso';
-        completeSubscription('PIX Instantâneo');
-      }, 950);
+    // Check MP PIX payment live OR jump to Recharge Code tab when in direct-pix fallback
+    dom.btnCheckPix?.addEventListener('click', async () => {
+      if (state.activePixMode === 'mercadopago' && state.activeMpPaymentId) {
+        dom.btnCheckPix.disabled = true;
+        dom.btnCheckPix.textContent = 'Verificando no Mercado Pago...';
+        await pollMpPaymentOnce(state.activeMpPaymentId, true);
+        if (dom.btnCheckPix) {
+          dom.btnCheckPix.disabled = false;
+          dom.btnCheckPix.textContent = '🔄 Já paguei — Verificar agora';
+        }
+      } else {
+        setPayMethod('code');
+      }
     });
 
-    // Credit card live formatting & preview
-    dom.cardNumber.addEventListener('input', () => {
-      dom.cardNumber.value = formatCardNumber(dom.cardNumber.value);
-      const digits = dom.cardNumber.value.replace(/\D/g, '');
-      dom.cardPreviewNumber.textContent = dom.cardNumber.value || '•••• •••• •••• ••••';
-      dom.cardPreviewBrand.textContent = detectCardBrand(digits);
-    });
-
-    dom.cardHolder.addEventListener('input', () => {
-      dom.cardPreviewHolder.textContent = dom.cardHolder.value.trim().toUpperCase() || 'SEU NOME AQUI';
-    });
-
-    dom.cardExp.addEventListener('input', () => {
-      dom.cardExp.value = formatExpiry(dom.cardExp.value);
-      dom.cardPreviewExp.textContent = dom.cardExp.value || 'MM/AA';
-    });
-
-    dom.cardCvv.addEventListener('input', () => {
-      dom.cardCvv.value = dom.cardCvv.value.replace(/\D/g, '').slice(0, 4);
-    });
-
-    dom.cardCpf.addEventListener('input', () => {
-      dom.cardCpf.value = formatCPF(dom.cardCpf.value);
-    });
-
-    dom.formCard.addEventListener('submit', (e) => {
+    // Recharge Code Redemption (YouCine style — works on PC, Phone & Smart TV!)
+    dom.formRedeemCode?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      dom.cardError.hidden = true;
-      const digits = dom.cardNumber.value.replace(/\D/g, '');
-      const holder = dom.cardHolder.value.trim();
-      const exp = dom.cardExp.value.trim();
-      const cvv = dom.cardCvv.value.trim();
-      const cpf = dom.cardCpf.value.replace(/\D/g, '');
+      if (dom.rechargeCodeError) dom.rechargeCodeError.hidden = true;
+      const code = (dom.inputRechargeCode?.value || '').trim().toUpperCase();
+      const user = window.CineFluxAuth ? window.CineFluxAuth.getCurrentUser() : null;
 
-      if (digits.length < 15) {
-        dom.cardError.textContent = 'Digite um número de cartão válido (16 dígitos).';
-        dom.cardError.hidden = false;
+      if (!code || code.length < 6) {
+        if (dom.rechargeCodeError) {
+          dom.rechargeCodeError.textContent = 'Digite o código de recarga completo (ex: CF-30D-8K4M2P).';
+          dom.rechargeCodeError.hidden = false;
+        }
         return;
       }
-      if (holder.length < 3) {
-        dom.cardError.textContent = 'Digite o nome impresso no cartão.';
-        dom.cardError.hidden = false;
-        return;
-      }
-      if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(exp)) {
-        dom.cardError.textContent = 'Informe uma validade válida (MM/AA).';
-        dom.cardError.hidden = false;
-        return;
-      }
-      if (cvv.length < 3) {
-        dom.cardError.textContent = 'Digite o código de segurança (CVV).';
-        dom.cardError.hidden = false;
-        return;
-      }
-      if (cpf.length !== 11) {
-        dom.cardError.textContent = 'Digite um CPF válido (11 dígitos).';
-        dom.cardError.hidden = false;
+      if (!user || !user.cpfHash) {
+        window.CineFluxToast?.('Faça login com seu CPF antes de ativar um código.');
         return;
       }
 
-      const brand = detectCardBrand(digits);
-      dom.btnSubmitCard.disabled = true;
-      dom.btnSubmitCard.textContent = 'Processando pagamento...';
-      setTimeout(() => {
-        dom.btnSubmitCard.disabled = false;
-        dom.formCard.reset();
-        dom.cardPreviewNumber.textContent = '•••• •••• •••• ••••';
-        dom.cardPreviewHolder.textContent = 'SEU NOME AQUI';
-        dom.cardPreviewExp.textContent = 'MM/AA';
-        dom.cardPreviewBrand.textContent = 'CARTÃO';
-        completeSubscription(`Cartão ${brand} •••• ${digits.slice(-4)}`);
-      }, 1000);
-    });
-
-    // Boleto copy & confirm
-    dom.boletoCpf.addEventListener('input', () => {
-      dom.boletoCpf.value = formatCPF(dom.boletoCpf.value);
-    });
-
-    dom.btnCopyBoleto.addEventListener('click', () => {
-      navigator.clipboard?.writeText(dom.boletoLine.value).catch(() => {});
-      dom.btnCopyBoleto.textContent = '✓ Copiado!';
-      window.CineFluxToast?.('Linha digitável do boleto copiada!');
-      setTimeout(() => { dom.btnCopyBoleto.textContent = '📋 Copiar'; }, 2200);
-    });
-
-    dom.btnConfirmBoleto.addEventListener('click', () => {
-      dom.boletoError.hidden = true;
-      const name = dom.boletoName.value.trim();
-      const cpf = dom.boletoCpf.value.replace(/\D/g, '');
-      if (name.length < 3) {
-        dom.boletoError.textContent = 'Digite o nome completo do pagador.';
-        dom.boletoError.hidden = false;
-        return;
+      dom.btnRedeemCode.disabled = true;
+      dom.btnRedeemCode.textContent = 'Validando...';
+      try {
+        const resp = await fetch('/api/recharge/redeem', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            code,
+            cpfHash: user.cpfHash,
+            cpfMasked: user.cpfMasked || '***.***.***-**'
+          })
+        });
+        const data = await resp.json().catch(() => null);
+        if (resp.ok && data && data.ok && data.subscription) {
+          dom.inputRechargeCode.value = '';
+          applyApprovedSubscription(data.subscription);
+        } else {
+          if (dom.rechargeCodeError) {
+            dom.rechargeCodeError.textContent = (data && data.error) || 'Código inválido ou já utilizado.';
+            dom.rechargeCodeError.hidden = false;
+          }
+        }
+      } catch {
+        if (dom.rechargeCodeError) {
+          dom.rechargeCodeError.textContent = 'Sem conexão com o servidor para validar o código. Tente novamente.';
+          dom.rechargeCodeError.hidden = false;
+        }
+      } finally {
+        dom.btnRedeemCode.disabled = false;
+        dom.btnRedeemCode.textContent = '✓ Ativar Código';
       }
-      if (cpf.length !== 11) {
-        dom.boletoError.textContent = 'Digite um CPF válido (11 dígitos) para gerar/confirmar o boleto.';
-        dom.boletoError.hidden = false;
-        return;
-      }
-      completeSubscription('Boleto Bancário');
     });
 
     // Success CTA
-    dom.btnSuccessStart.addEventListener('click', () => {
+    dom.btnSuccessStart?.addEventListener('click', () => {
       const cb = state.pendingPlayAction;
       closeModal();
       if (typeof cb === 'function') cb();
     });
 
-    // Admin Settings: PIX Receiver Key + 7-Day Trial Simulator
+    // Settings PIX Receiver Key + Admin Trial Simulator
     dom.btnSavePixConfig?.addEventListener('click', () => {
       const k = dom.settingsPixKey.value.trim();
       const n = dom.settingsPixName.value.trim();
-      if (!k) return window.CineFluxToast?.('Informe uma chave PIX válida.');
       state.merchantPixKey = k;
       if (n) state.merchantName = n.toUpperCase();
       saveState();
-      updatePaymentSummaries();
-      window.CineFluxToast?.('Chave PIX do recebedor salva no checkout!');
+      if (dom.modal && !dom.modal.hidden) requestPixChargeForSelectedPlan();
+      window.CineFluxToast?.('Dados PIX salvos!');
     });
 
     async function applyAdminTrialAction(action) {
       const user = window.CineFluxAuth ? window.CineFluxAuth.getCurrentUser() : null;
       if (!user || !user.cpfHash) {
-        window.CineFluxToast?.('Entre primeiro em uma conta cadastrada com CPF para testar o período de 7 dias.');
+        window.CineFluxToast?.('Entre primeiro em uma conta cadastrada com CPF para testar.');
         return;
       }
       const now = Date.now();
@@ -950,8 +994,7 @@ window.CineFluxBilling = (function () {
         trialExpiresAt
       });
 
-      const isHttp = (window.location.protocol === 'http:' || window.location.protocol === 'https:') && window.location.hostname !== 'cineflux.local';
-      if (isHttp) {
+      if (isServerOnline()) {
         fetch('/api/cpf-trial/admin-action', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1005,10 +1048,9 @@ window.CineFluxBilling = (function () {
     registerCpfTrial(user.cpfHash, {
       cpfMasked: user.cpfMasked,
       trialStartedAt: (prev && prev.trialStartedAt) || user.trialStartedAt || now,
-      trialExpiresAt: baseExp + n * 24 * 60 * 60 * 1000
+      trialExpiresAt: baseExp + n * DAY_MS
     });
-    const isHttp = (window.location.protocol === 'http:' || window.location.protocol === 'https:') && window.location.hostname !== 'cineflux.local';
-    if (isHttp && n === 7) {
+    if (isServerOnline() && n === 7) {
       fetch('/api/cpf-trial/admin-action', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1018,8 +1060,33 @@ window.CineFluxBilling = (function () {
     if (typeof state.onStatusChange === 'function') state.onStatusChange(getStatus());
   }
 
+  function setPrepaidPricing({ planPrices, supportWhatsapp, merchantPixKey, merchantName } = {}) {
+    if (planPrices && typeof planPrices === 'object') {
+      for (const p of BASE_PLANS) {
+        const val = Number(planPrices[p.id]);
+        if (Number.isFinite(val) && val >= 1) {
+          state.planPrices[p.id] = Number(val.toFixed(2));
+        }
+      }
+      state.monthlyPrice = state.planPrices['30d'];
+    }
+    state.pricePending = false;
+    if (typeof supportWhatsapp === 'string') state.supportWhatsapp = supportWhatsapp.trim();
+    if (typeof merchantPixKey === 'string') state.merchantPixKey = merchantPixKey.trim();
+    if (typeof merchantName === 'string' && merchantName.trim()) state.merchantName = merchantName.trim().toUpperCase();
+    saveState();
+    syncNavbarAndSettingsUI();
+    if (dom.modal && !dom.modal.hidden) {
+      renderPlans();
+      requestPixChargeForSelectedPlan();
+    }
+  }
+
   function setMonthlyPricing({ monthlyPrice, pricePending, supportWhatsapp } = {}) {
-    if (typeof monthlyPrice === 'number' && monthlyPrice > 0) state.monthlyPrice = Number(monthlyPrice.toFixed(2));
+    if (typeof monthlyPrice === 'number' && monthlyPrice > 0) {
+      state.planPrices['30d'] = Number(monthlyPrice.toFixed(2));
+      state.monthlyPrice = state.planPrices['30d'];
+    }
     if (typeof pricePending === 'boolean') state.pricePending = pricePending;
     if (typeof supportWhatsapp === 'string') state.supportWhatsapp = supportWhatsapp.trim();
     saveState();
@@ -1029,15 +1096,24 @@ window.CineFluxBilling = (function () {
 
   function getPricingConfig() {
     return {
-      monthlyPrice: state.monthlyPrice,
+      planPrices: { ...state.planPrices },
+      monthlyPrice: state.planPrices['30d'],
       pricePending: state.pricePending,
-      supportWhatsapp: state.supportWhatsapp
+      supportWhatsapp: state.supportWhatsapp,
+      merchantPixKey: state.merchantPixKey,
+      merchantName: state.merchantName
     };
   }
 
   function reloadFromStorage() {
+    const prevStatus = getStatus();
     loadState();
     syncNavbarAndSettingsUI();
+    const nextStatus = getStatus();
+    // If VIP just arrived via live SSE while the checkout modal is open, celebrate immediately!
+    if (dom.modal && !dom.modal.hidden && prevStatus.mode !== 'subscribed' && nextStatus.mode === 'subscribed' && nextStatus.subscription) {
+      applyApprovedSubscription(nextStatus.subscription);
+    }
   }
 
   return {
@@ -1048,6 +1124,9 @@ window.CineFluxBilling = (function () {
     getStatusForUser,
     getCpfTrialRecord,
     registerCpfTrial,
+    syncServerSubscription,
+    getPlans: getPlansList,
+    setPrepaidPricing,
     setMonthlyPricing,
     getPricingConfig,
     addBonusDays,

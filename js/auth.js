@@ -572,16 +572,21 @@ window.CineFluxAuth = (function () {
         body: JSON.stringify({ cpfHash: u.cpfHash })
       });
       const data = await resp.json();
-      if (resp.ok && data && data.ok && data.found) {
-        u.trialStartedAt = data.trialStartedAt;
-        u.trialExpiresAt = data.trialExpiresAt;
-        if (data.cpfMasked) u.cpfMasked = data.cpfMasked;
-        saveAccounts();
-        window.CineFluxBilling?.registerCpfTrial?.(u.cpfHash, {
-          cpfMasked: u.cpfMasked,
-          trialStartedAt: u.trialStartedAt,
-          trialExpiresAt: u.trialExpiresAt
-        });
+      if (resp.ok && data && data.ok) {
+        if (data.found) {
+          u.trialStartedAt = data.trialStartedAt;
+          u.trialExpiresAt = data.trialExpiresAt;
+          if (data.cpfMasked) u.cpfMasked = data.cpfMasked;
+          saveAccounts();
+          window.CineFluxBilling?.registerCpfTrial?.(u.cpfHash, {
+            cpfMasked: u.cpfMasked,
+            trialStartedAt: u.trialStartedAt,
+            trialExpiresAt: u.trialExpiresAt
+          });
+        }
+        if (data.subscription && data.subscription.active) {
+          window.CineFluxBilling?.syncServerSubscription?.(u.cpfHash, data.subscription);
+        }
       }
     } catch {}
   }

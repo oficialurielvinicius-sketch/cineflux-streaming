@@ -941,6 +941,146 @@ function sanitizeSyncValue(key, rawValue) {
 }
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const DEFAULT_PREPAID_PLANS = {
+  '30d': { id: '30d', name: '1 Mês (30 Dias)', shortName: '1 Mês', days: 30, price: 9.90 },
+  '90d': { id: '90d', name: '90 Dias (3 Meses)', shortName: '90 Dias', days: 90, price: 28.00 },
+  '180d': { id: '180d', name: '6 Meses (180 Dias)', shortName: '6 Meses', days: 180, price: 53.00 },
+  '365d': { id: '365d', name: '1 Ano (365 Dias)', shortName: '1 Ano', days: 365, price: 95.00 }
+};
+
+function getMpAccessToken() {
+  return String(process.env.MP_ACCESS_TOKEN || process.env.MERCADOPAGO_ACCESS_TOKEN || '').trim();
+}
+
+function getEffectivePrepaidPlans() {
+  const out = {};
+  for (const [k, v] of Object.entries(DEFAULT_PREPAID_PLANS)) {
+    out[k] = { ...v };
+  }
+  try {
+    if (typeof db.data.cineflux_billing_v1 === 'string') {
+      const parsed = JSON.parse(db.data.cineflux_billing_v1);
+      if (parsed && parsed.planPrices && typeof parsed.planPrices === 'object') {
+        for (const id of Object.keys(out)) {
+          const customPrice = Number(parsed.planPrices[id]);
+          if (Number.isFinite(customPrice) && customPrice >= 1) {
+            out[id].price = Number(customPrice.toFixed(2));
+          }
+        }
+      }
+    }
+  } catch {}
+  return out;
+}
+
+function formatBrlServer(val) {
+  return `R$ ${Number(val || 0).toFixed(2).replace('.', ',')}`;
+}
+
+function generateRechargeCode(planId) {
+  const tagMap = { '30d': '30D', '90d': '90D', '180d': '6M', '365d': '1A' };
+  const tag = tagMap[planId] || 'VIP';
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let suffix = '';
+  for (let i = 0; i < 6; i++) {
+    suffix += chars[crypto.randomInt(0, chars.length)];
+  }
+  return `CF-${tag}-${suffix}`;
+}
+
+function activateCpfSubscriptionOnServer({ cpfHash, cpfMasked, planId, planName, days, paidAmount, method, invoiceCode, mpPaymentId }) {
+  if (!cpfHash) return null;
+  if (!db.subscriptions || typeof db.subscriptions !== 'object') db.subscriptions = {};
+  const now = Date.now();
+  const prev = db.subscriptions[cpfHash];
+  const baseTime = (prev && prev.expiresAt && prev.expiresAt > now) ? prev.expiresAt : now;
+  const safeDays = Math.max(1, Number(days) || 30);
+  const expiresAt = baseTime + safeDays * DAY_MS;
+  const fmtDate = (ts) => new Date(ts).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+  const invCode = invoiceCode || `CF-${crypto.randomInt(100000, 999999)}`;
+
+  const sub = {
+    active: true,
+    planId: planId || '30d',
+    planName: planName || '1 Mês (30 Dias)',
+    days: safeDays,
+    cycle: 'prepaid',
+    method: method || 'PIX Mercado Pago',
+    paidAmount: Number(paidAmount || 0),
+    cpfMasked: cpfMasked || (prev && prev.cpfMasked) || '***.***.***-**',
+    activatedAt: fmtDate(now),
+    expiresAt,
+    renewsAt: fmtDate(expiresAt),
+    invoiceCode: invCode,
+    mpPaymentId: mpPaymentId || ''
+  };
+  db.subscriptions[cpfHash] = sub;
+
+  // Mirror immediately into shared cineflux_billing_v1 so PC, Mobile & Smart TV unlock live via SSE!
+  let billingObj = {};
+  try {
+    if (typeof db.data.cineflux_billing_v1 === 'string') {
+      billingObj = JSON.parse(db.data.cineflux_billing_v1) || {};
+    }
+  } catch { billingObj = {}; }
+  if (!billingObj.subscriptionsByCpf || typeof billingObj.subscriptionsByCpf !== 'object') {
+    billingObj.subscriptionsByCpf = {};
+  }
+  if (!Array.isArray(billingObj.invoices)) billingObj.invoices = [];
+  billingObj.subscriptionsByCpf[cpfHash] = sub;
+  if (!billingObj.invoices.some((i) => i && i.code === invCode)) {
+    billingObj.invoices.unshift({
+      code: invCode,
+      date: sub.activatedAt,
+      planName: sub.planName,
+      cpfMasked: sub.cpfMasked,
+      method: sub.method,
+      amount: formatBrlServer(sub.paidAmount)
+    });
+    billingObj.invoices = billingObj.invoices.slice(0, 200);
+  }
+  db.data.cineflux_billing_v1 = JSON.stringify(billingObj);
+  db.version += 1;
+  db.updatedAt = now;
+  saveDb();
+
+  broadcastSSE({
+    type: 'sync',
+    key: 'cineflux_billing_v1',
+    value: db.data.cineflux_billing_v1,
+    label: 'Assinatura VIP liberada',
+    senderId: 'server-billing',
+    version: db.version,
+    connectedClients: sseClients.size
+  });
+
+  return sub;
+}
+
+async function fetchMpPaymentById(paymentId) {
+  const token = getMpAccessToken();
+  const id = String(paymentId || '').replace(/[^\d]/g, '');
+  if (!token || !id) return null;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 9000);
+  try {
+    const r = await fetch(`https://api.mercadopago.com/v1/payments/${encodeURIComponent(id)}`, {
+      signal: ctrl.signal,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json'
+      }
+    });
+    if (!r.ok) return null;
+    return await r.json();
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function normalizeCpfDigits(val) {
   return String(val || '').replace(/\D/g, '').slice(0, 11);
@@ -977,7 +1117,10 @@ let db = {
   version: 1,
   updatedAt: Date.now(),
   data: {},
-  cpfTrials: {}
+  cpfTrials: {},
+  subscriptions: {},
+  mpPayments: {},
+  rechargeCodes: {}
 };
 
 function loadDb() {
@@ -988,6 +1131,9 @@ function loadDb() {
       if (parsed && typeof parsed === 'object' && parsed.data) {
         db = parsed;
         if (!db.cpfTrials || typeof db.cpfTrials !== 'object') db.cpfTrials = {};
+        if (!db.subscriptions || typeof db.subscriptions !== 'object') db.subscriptions = {};
+        if (!db.mpPayments || typeof db.mpPayments !== 'object') db.mpPayments = {};
+        if (!db.rechargeCodes || typeof db.rechargeCodes !== 'object') db.rechargeCodes = {};
         let scrubbed = false;
         for (const privKey of PRIVATE_NEVER_SYNC_KEYS) {
           if (db.data[privKey] !== undefined) { delete db.data[privKey]; scrubbed = true; }
@@ -1099,6 +1245,9 @@ async function loadDbFromCloudB2() {
     if (parsed && typeof parsed === 'object' && parsed.data) {
       db = parsed;
       if (!db.cpfTrials || typeof db.cpfTrials !== 'object') db.cpfTrials = {};
+      if (!db.subscriptions || typeof db.subscriptions !== 'object') db.subscriptions = {};
+      if (!db.mpPayments || typeof db.mpPayments !== 'object') db.mpPayments = {};
+      if (!db.rechargeCodes || typeof db.rechargeCodes !== 'object') db.rechargeCodes = {};
       saveDbLocalOnly();
       console.log(`[CINEFLUX Cloud DB] Restored v${db.version} from Backblaze B2 (${Object.keys(db.data).length} keys, ${Object.keys(db.cpfTrials).length} CPFs)`);
       return true;
@@ -1525,9 +1674,321 @@ const server = http.createServer(async (req, res) => {
       latestApkNotes: '🪪 Cadastro com CPF (7 dias grátis por CPF) · 📱 Layout 100% responsivo no celular · ☁️ Nuvem Privada Backblaze B2 · 📺 Tela horizontal automática',
       videoServer: getMediaStorageStats(),
       cloudDbPermanent: isCloudS3Enabled(),
+      mpConfigured: Boolean(getMpAccessToken()),
+      prepaidPlans: getEffectivePrepaidPlans(),
       connectedClients: sseClients.size,
       dbVersion: db.version
     });
+  }
+
+  // 1e. Mercado Pago Official PIX Payment Creation + Polling + Webhook (Option 1 — Instant Auto Unlock!)
+  if (pathname === '/api/pay/pix/create' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req, 32 * 1024);
+      const plans = getEffectivePrepaidPlans();
+      const planId = plans[body.planId] ? body.planId : '30d';
+      const plan = plans[planId];
+      const cpfHash = String(body.cpfHash || '').trim();
+      const cpfMasked = String(body.cpfMasked || '***.***.***-**').slice(0, 20);
+
+      if (!cpfHash || !/^[a-f0-9]{64}$/.test(cpfHash)) {
+        return sendJson(res, 400, { ok: false, error: 'Entre com sua conta e CPF antes de gerar o PIX.' });
+      }
+
+      const token = getMpAccessToken();
+      if (!token) {
+        return sendJson(res, 200, {
+          ok: true,
+          mode: 'direct-pix',
+          mpConfigured: false,
+          plan,
+          amount: plan.price
+        });
+      }
+
+      const origin = getPublicOrigin(req);
+      const rawEmail = String(body.email || '').trim();
+      const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) ? rawEmail : `assinante_${cpfHash.slice(0, 10)}@cineflux.app`;
+      const firstName = String(body.name || 'Assinante').trim().split(/\s+/)[0].slice(0, 40) || 'Assinante';
+      const extRef = `${cpfHash}:${plan.id}:${Date.now()}`;
+      const mpPayload = {
+        transaction_amount: Number(plan.price.toFixed(2)),
+        description: `CINEFLUX - ${plan.name}`,
+        payment_method_id: 'pix',
+        external_reference: extRef,
+        date_of_expiration: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+        payer: {
+          email: validEmail,
+          first_name: firstName
+        }
+      };
+      if (origin.startsWith('https://')) {
+        mpPayload.notification_url = `${origin}/api/pay/mp-webhook`;
+      }
+
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 12000);
+      let mpRes;
+      try {
+        mpRes = await fetch('https://api.mercadopago.com/v1/payments', {
+          method: 'POST',
+          signal: ctrl.signal,
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+            'X-Idempotency-Key': crypto.randomUUID()
+          },
+          body: JSON.stringify(mpPayload)
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+
+      const mpData = await mpRes.json().catch(() => ({}));
+      if (!mpRes.ok || !mpData || !mpData.id) {
+        const mpMsg = (mpData && (mpData.message || (Array.isArray(mpData.cause) && mpData.cause[0] && mpData.cause[0].description))) || 'Erro ao gerar PIX no Mercado Pago.';
+        return sendJson(res, 502, { ok: false, mpConfigured: true, error: mpMsg });
+      }
+
+      const txData = (mpData.point_of_interaction && mpData.point_of_interaction.transaction_data) || {};
+      const paymentId = String(mpData.id);
+      if (!db.mpPayments || typeof db.mpPayments !== 'object') db.mpPayments = {};
+      db.mpPayments[paymentId] = {
+        paymentId,
+        cpfHash,
+        cpfMasked,
+        planId: plan.id,
+        planName: plan.name,
+        days: plan.days,
+        amount: plan.price,
+        status: mpData.status || 'pending',
+        activated: false,
+        createdAt: Date.now()
+      };
+      saveDb();
+
+      return sendJson(res, 200, {
+        ok: true,
+        mode: 'mercadopago',
+        mpConfigured: true,
+        paymentId,
+        status: mpData.status || 'pending',
+        plan,
+        amount: plan.price,
+        qrCode: txData.qr_code || '',
+        qrCodeBase64: txData.qr_code_base64 || '',
+        ticketUrl: txData.ticket_url || ''
+      });
+    } catch (err) {
+      return sendJson(res, 500, { ok: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/pay/pix/status' && req.method === 'GET') {
+    const paymentId = String(parsedUrl.searchParams.get('id') || '').replace(/[^\d]/g, '');
+    if (!paymentId) return sendJson(res, 400, { ok: false, error: 'ID de pagamento inválido.' });
+    const rec = db.mpPayments && db.mpPayments[paymentId];
+    if (rec && rec.activated) {
+      return sendJson(res, 200, {
+        ok: true,
+        paymentId,
+        status: 'approved',
+        activated: true,
+        subscription: (db.subscriptions && db.subscriptions[rec.cpfHash]) || null
+      });
+    }
+    const mp = await fetchMpPaymentById(paymentId);
+    const liveStatus = (mp && mp.status) || (rec && rec.status) || 'pending';
+    if (liveStatus === 'approved' && rec && !rec.activated) {
+      rec.status = 'approved';
+      rec.activated = true;
+      rec.approvedAt = Date.now();
+      const sub = activateCpfSubscriptionOnServer({
+        cpfHash: rec.cpfHash,
+        cpfMasked: rec.cpfMasked,
+        planId: rec.planId,
+        planName: rec.planName,
+        days: rec.days,
+        paidAmount: rec.amount,
+        method: 'PIX Mercado Pago',
+        invoiceCode: `MP-${paymentId.slice(-6)}`,
+        mpPaymentId: paymentId
+      });
+      return sendJson(res, 200, { ok: true, paymentId, status: 'approved', activated: true, subscription: sub });
+    }
+    if (rec && mp && mp.status) {
+      rec.status = mp.status;
+    }
+    return sendJson(res, 200, { ok: true, paymentId, status: liveStatus, activated: false });
+  }
+
+  if (pathname === '/api/pay/mp-webhook' && (req.method === 'POST' || req.method === 'GET')) {
+    try {
+      let body = {};
+      if (req.method === 'POST') {
+        body = await readJsonBody(req, 64 * 1024).catch(() => ({}));
+      }
+      const rawId =
+        (body && body.data && body.data.id) ||
+        parsedUrl.searchParams.get('data.id') ||
+        parsedUrl.searchParams.get('id') ||
+        (body && body.resource && String(body.resource).split('/').pop()) ||
+        '';
+      const paymentId = String(rawId || '').replace(/[^\d]/g, '');
+      if (paymentId && getMpAccessToken()) {
+        const mp = await fetchMpPaymentById(paymentId);
+        if (mp && mp.status === 'approved') {
+          if (!db.mpPayments || typeof db.mpPayments !== 'object') db.mpPayments = {};
+          let rec = db.mpPayments[paymentId];
+          if (!rec && mp.external_reference) {
+            const parts = String(mp.external_reference).split(':');
+            const extCpfHash = parts[0] || '';
+            const extPlanId = parts[1] || '30d';
+            const plans = getEffectivePrepaidPlans();
+            const p = plans[extPlanId] || plans['30d'];
+            if (/^[a-f0-9]{64}$/.test(extCpfHash)) {
+              rec = {
+                paymentId,
+                cpfHash: extCpfHash,
+                cpfMasked: (db.cpfTrials && db.cpfTrials[extCpfHash] && db.cpfTrials[extCpfHash].cpfMasked) || '***.***.***-**',
+                planId: p.id,
+                planName: p.name,
+                days: p.days,
+                amount: Number(mp.transaction_amount || p.price),
+                status: 'pending',
+                activated: false,
+                createdAt: Date.now()
+              };
+              db.mpPayments[paymentId] = rec;
+            }
+          }
+          if (rec && !rec.activated) {
+            rec.status = 'approved';
+            rec.activated = true;
+            rec.approvedAt = Date.now();
+            activateCpfSubscriptionOnServer({
+              cpfHash: rec.cpfHash,
+              cpfMasked: rec.cpfMasked,
+              planId: rec.planId,
+              planName: rec.planName,
+              days: rec.days,
+              paidAmount: Number(mp.transaction_amount || rec.amount),
+              method: 'PIX Mercado Pago',
+              invoiceCode: `MP-${paymentId.slice(-6)}`,
+              mpPaymentId: paymentId
+            });
+          }
+        }
+      }
+      return sendJson(res, 200, { ok: true });
+    } catch {
+      return sendJson(res, 200, { ok: true });
+    }
+  }
+
+  // 1f. YouCine-Style Prepaid Recharge Codes (Create in CINEADMIN -> Redeem on PC, Mobile & Smart TV!)
+  if (pathname === '/api/recharge/create' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req, 16 * 1024);
+      const plans = getEffectivePrepaidPlans();
+      const planId = plans[body.planId] ? body.planId : '30d';
+      const plan = plans[planId];
+      const count = Math.min(10, Math.max(1, parseInt(body.count, 10) || 1));
+      const note = String(body.note || '').trim().slice(0, 60);
+      if (!db.rechargeCodes || typeof db.rechargeCodes !== 'object') db.rechargeCodes = {};
+
+      const created = [];
+      for (let i = 0; i < count; i++) {
+        let code = generateRechargeCode(plan.id);
+        while (db.rechargeCodes[code]) code = generateRechargeCode(plan.id);
+        const rec = {
+          code,
+          planId: plan.id,
+          planName: plan.name,
+          days: plan.days,
+          price: plan.price,
+          note,
+          status: 'active',
+          createdAt: Date.now(),
+          redeemedAt: 0,
+          redeemedByCpfMasked: ''
+        };
+        db.rechargeCodes[code] = rec;
+        created.push(rec);
+      }
+      saveDb();
+      return sendJson(res, 200, { ok: true, codes: created });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/recharge/list' && req.method === 'GET') {
+    const all = Object.values(db.rechargeCodes || {});
+    all.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    return sendJson(res, 200, { ok: true, codes: all.slice(0, 120) });
+  }
+
+  if (pathname === '/api/recharge/delete' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req, 8 * 1024);
+      const code = String(body.code || '').trim().toUpperCase();
+      if (db.rechargeCodes && db.rechargeCodes[code]) {
+        delete db.rechargeCodes[code];
+        saveDb();
+      }
+      return sendJson(res, 200, { ok: true });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/recharge/redeem' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req, 16 * 1024);
+      const code = String(body.code || '').trim().toUpperCase();
+      const cpfHash = String(body.cpfHash || '').trim();
+      const cpfMasked = String(body.cpfMasked || '***.***.***-**').slice(0, 20);
+      if (!code || code.length < 6) {
+        return sendJson(res, 400, { ok: false, error: 'Digite um código de recarga válido (ex: CF-30D-XXXXXX).' });
+      }
+      if (!cpfHash || !/^[a-f0-9]{64}$/.test(cpfHash)) {
+        return sendJson(res, 400, { ok: false, error: 'Entre com sua conta e CPF para resgatar o código.' });
+      }
+      const rec = db.rechargeCodes && db.rechargeCodes[code];
+      if (!rec) {
+        return sendJson(res, 404, { ok: false, error: 'Código de recarga não encontrado. Confira as letras e números.' });
+      }
+      if (rec.status !== 'active') {
+        return sendJson(res, 409, { ok: false, error: 'Este código de recarga já foi utilizado anteriormente.' });
+      }
+
+      rec.status = 'used';
+      rec.redeemedAt = Date.now();
+      rec.redeemedByCpfHash = cpfHash;
+      rec.redeemedByCpfMasked = cpfMasked;
+
+      const sub = activateCpfSubscriptionOnServer({
+        cpfHash,
+        cpfMasked,
+        planId: rec.planId,
+        planName: rec.planName,
+        days: rec.days,
+        paidAmount: rec.price,
+        method: 'Código de Recarga',
+        invoiceCode: rec.code
+      });
+
+      return sendJson(res, 200, {
+        ok: true,
+        code: rec.code,
+        planName: rec.planName,
+        days: rec.days,
+        subscription: sub
+      });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
   }
 
   // 1d. Smart TV QR Code Login API (Scan on Phone -> Instant Login on TV!)
@@ -1702,8 +2163,10 @@ const server = http.createServer(async (req, res) => {
       }
       const now = Date.now();
       const rec = db.cpfTrials && db.cpfTrials[cpfHash];
+      const sub = db.subscriptions && db.subscriptions[cpfHash];
+      const activeSub = (sub && sub.active && (!sub.expiresAt || sub.expiresAt > now)) ? sub : null;
       if (!rec) {
-        return sendJson(res, 200, { ok: true, found: false, cpfHash, serverNow: now });
+        return sendJson(res, 200, { ok: true, found: false, cpfHash, subscription: activeSub, serverNow: now });
       }
       const msLeft = (rec.trialExpiresAt || 0) - now;
       return sendJson(res, 200, {
@@ -1715,6 +2178,7 @@ const server = http.createServer(async (req, res) => {
         trialExpiresAt: rec.trialExpiresAt,
         expired: msLeft <= 0,
         daysLeft: msLeft > 0 ? Math.ceil(msLeft / (24 * 60 * 60 * 1000)) : 0,
+        subscription: activeSub,
         serverNow: now
       });
     } catch (err) {

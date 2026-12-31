@@ -981,124 +981,68 @@
       <div class="billing-body">
         <div id="billing-status-banner" class="billing-banner banner-trial"></div>
 
-        <!-- STEP 1: PLANS + PAYMENT METHODS -->
+        <!-- STEP 1: PREPAID PLANS + PIX MERCADO PAGO + RECHARGE CODE -->
         <div id="billing-step-checkout">
           <div class="billing-head-row">
             <div>
-              <h2 id="billing-heading" class="billing-heading">Assinatura Mensal CINEFLUX</h2>
-              <p id="billing-subheading" class="billing-sub">7 dias grátis por CPF no cadastro · após o período gratuito, continue com a assinatura mensal.</p>
-            </div>
-            <div id="billing-cycle-switcher" class="auth-tabs" role="group" aria-label="Ciclo de cobrança" hidden>
-              <button class="auth-tab active" data-billing-cycle="monthly" type="button">Mensal</button>
-              <button class="auth-tab" data-billing-cycle="annual" type="button">Anual -20%</button>
+              <h2 id="billing-heading" class="billing-heading">Planos Pré-Pagos CINEFLUX</h2>
+              <p id="billing-subheading" class="billing-sub">7 dias grátis por CPF · escolha seu pacote pré-pago sem renovação surpresa (PIX de qualquer banco ou Código de Recarga).</p>
             </div>
           </div>
 
-          <div id="billing-plans-grid" class="billing-plans-grid"></div>
+          <div id="billing-plans-grid" class="billing-plans-grid prepaid-4-grid"></div>
           <div id="billing-price-pending-box" class="billing-price-pending-box" hidden></div>
 
           <!-- Payment Method Switcher -->
           <div id="billing-pay-section" class="billing-pay-section">
             <div class="billing-section-label">FORMA DE PAGAMENTO</div>
-            <div class="billing-method-tabs" role="tablist">
+            <div class="billing-method-tabs billing-method-tabs-2" role="tablist">
               <button class="method-btn active" data-pay-method="pix" type="button">⚡ PIX Instantâneo</button>
-              <button class="method-btn" data-pay-method="card" type="button">💳 Cartão de Crédito</button>
-              <button class="method-btn" data-pay-method="boleto" type="button">🧾 Boleto Bancário</button>
+              <button class="method-btn" data-pay-method="code" type="button">🎟️ Código de Recarga</button>
             </div>
 
-            <!-- METHOD 1: PIX -->
+            <!-- METHOD 1: PIX (Mercado Pago Auto-Approval OR Direct PIX) -->
             <div id="pay-panel-pix" class="pay-panel">
               <div class="pix-grid">
                 <div class="pix-qr-box">
+                  <img id="pix-qr-img" class="pix-qr-img" alt="QR Code PIX Oficial" hidden>
                   <canvas id="pix-qr-canvas" width="174" height="174"></canvas>
-                  <span id="pix-timer-label" class="pix-timer">Expira em 15:00</span>
+                  <span id="pix-timer-label" class="pix-timer">Expira em 30:00</span>
                 </div>
                 <div class="pix-info-col">
-                  <div class="pix-amount-badge" id="pix-amount-label">R$ 39,90 · Premium VIP</div>
-                  <p id="pix-recipient-label" class="pix-recipient">Recebedor: CINEFLUX STREAMING</p>
-                  <p class="pix-steps">Abra o app do seu banco, escolha <strong>PIX Copia e Cola</strong> ou escaneie o QR Code ao lado. A liberação é imediata.</p>
+                  <div class="pix-amount-badge" id="pix-amount-label">R$ 9,90 · 1 Mês (30 Dias)</div>
+                  <p id="pix-recipient-label" class="pix-recipient">Pague com PIX de qualquer banco · Recebimento via Mercado Pago</p>
+                  <div id="pix-live-status" class="pix-live-status">
+                    <span class="pix-pulse-dot"></span>
+                    <span id="pix-live-status-text">Gerando cobrança PIX...</span>
+                  </div>
+                  <p id="pix-steps-text" class="pix-steps">Abra o app de <strong>qualquer banco</strong> (Nubank, Itaú, Bradesco, Caixa, Inter, PicPay, Mercado Pago...), escaneie o QR Code ou use o <strong>PIX Copia e Cola</strong>. A liberação no PC, Celular e Smart TV é automática em segundos!</p>
                   <div class="pix-copy-row">
                     <input id="pix-copy-code" type="text" class="text-input" readonly aria-label="Código PIX Copia e Cola">
                     <button id="btn-copy-pix" class="btn btn-glass btn-sm" type="button">📋 Copiar</button>
                   </div>
-                  <button id="btn-confirm-pix" class="btn btn-primary billing-confirm-btn" type="button">✓ Já fiz o PIX — Liberar Acesso</button>
+                  <div id="pix-action-row" class="pix-action-row">
+                    <button id="btn-check-pix" class="btn btn-primary billing-confirm-btn" type="button">🔄 Já paguei — Verificar agora</button>
+                    <a id="btn-pix-whatsapp" class="btn btn-glass btn-sm" href="#" target="_blank" rel="noopener" hidden>💬 Enviar comprovante no WhatsApp</a>
+                  </div>
                 </div>
               </div>
             </div>
 
-            <!-- METHOD 2: CREDIT CARD -->
-            <div id="pay-panel-card" class="pay-panel" hidden>
-              <div class="card-checkout-grid">
-                <div class="virtual-card">
-                  <div class="virtual-card-top">
-                    <span class="virtual-card-chip"></span>
-                    <span id="card-preview-brand" class="virtual-card-brand">CARTÃO</span>
-                  </div>
-                  <div id="card-preview-number" class="virtual-card-number">•••• •••• •••• ••••</div>
-                  <div class="virtual-card-bottom">
-                    <div>
-                      <span class="vc-label">TITULAR</span>
-                      <strong id="card-preview-holder">SEU NOME AQUI</strong>
-                    </div>
-                    <div>
-                      <span class="vc-label">VALIDADE</span>
-                      <strong id="card-preview-exp">MM/AA</strong>
-                    </div>
-                  </div>
+            <!-- METHOD 2: RECHARGE CODE (YouCine Style) -->
+            <div id="pay-panel-code" class="pay-panel" hidden>
+              <div class="recharge-redeem-box">
+                <div class="recharge-redeem-head">
+                  <strong>🎟️ Ativar com Código de Recarga CINEFLUX</strong>
+                  <p>Comprou um código de recarga (30, 90, 180 ou 365 dias)? Digite abaixo para liberar seu acesso VIP na hora em todos os seus aparelhos (PC, Celular e Smart TV).</p>
                 </div>
-
-                <form id="form-pay-card" class="card-pay-form" novalidate>
-                  <div class="form-field">
-                    <label for="pay-card-number">Número do Cartão</label>
-                    <input id="pay-card-number" type="text" inputmode="numeric" class="text-input" placeholder="0000 0000 0000 0000" maxlength="19">
+                <form id="form-redeem-code" class="recharge-redeem-form" novalidate>
+                  <div class="pix-copy-row">
+                    <input id="input-recharge-code" type="text" class="text-input recharge-code-input" placeholder="EX: CF-30D-8K4M2P" maxlength="24" autocomplete="off" spellcheck="false" required>
+                    <button id="btn-redeem-code" class="btn btn-primary btn-sm" type="submit">✓ Ativar Código</button>
                   </div>
-                  <div class="form-field">
-                    <label for="pay-card-holder">Nome impresso no cartão</label>
-                    <input id="pay-card-holder" type="text" class="text-input" placeholder="EX: NOME DO TITULAR">
-                  </div>
-                  <div class="card-mini-grid">
-                    <div class="form-field">
-                      <label for="pay-card-exp">Validade</label>
-                      <input id="pay-card-exp" type="text" inputmode="numeric" class="text-input" placeholder="MM/AA" maxlength="5">
-                    </div>
-                    <div class="form-field">
-                      <label for="pay-card-cvv">CVV</label>
-                      <input id="pay-card-cvv" type="password" inputmode="numeric" class="text-input" placeholder="123" maxlength="4">
-                    </div>
-                    <div class="form-field">
-                      <label for="pay-card-cpf">CPF do titular</label>
-                      <input id="pay-card-cpf" type="text" inputmode="numeric" class="text-input" placeholder="000.000.000-00" maxlength="14">
-                    </div>
-                  </div>
-                  <div id="pay-card-error" class="form-error" role="alert" hidden></div>
-                  <button id="btn-submit-card" class="btn btn-primary billing-confirm-btn" type="submit">Pagar com Cartão</button>
+                  <div id="recharge-code-error" class="form-error" role="alert" hidden></div>
                 </form>
-              </div>
-            </div>
-
-            <!-- METHOD 3: BOLETO -->
-            <div id="pay-panel-boleto" class="pay-panel" hidden>
-              <div class="boleto-box">
-                <div class="studio-grid-2">
-                  <div class="form-field">
-                    <label for="pay-boleto-name">Nome completo do pagador</label>
-                    <input id="pay-boleto-name" type="text" class="text-input" placeholder="Ex: Nome Completo">
-                  </div>
-                  <div class="form-field">
-                    <label for="pay-boleto-cpf">CPF</label>
-                    <input id="pay-boleto-cpf" type="text" inputmode="numeric" class="text-input" placeholder="000.000.000-00" maxlength="14">
-                  </div>
-                </div>
-                <div class="boleto-meta-strip">
-                  <span>Valor: <strong id="boleto-amount-label">R$ 39,90</strong></span>
-                  <span>Vencimento: <strong id="boleto-due-date">--/--/----</strong></span>
-                </div>
-                <div class="pix-copy-row">
-                  <input id="boleto-barcode-line" type="text" class="text-input" readonly aria-label="Linha digitável do boleto">
-                  <button id="btn-copy-boleto" class="btn btn-glass btn-sm" type="button">📋 Copiar</button>
-                </div>
-                <div id="pay-boleto-error" class="form-error" role="alert" hidden></div>
-                <button id="btn-confirm-boleto" class="btn btn-primary billing-confirm-btn" type="button">Confirmar Pagamento do Boleto</button>
               </div>
             </div>
           </div>
