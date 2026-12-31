@@ -954,6 +954,54 @@ function getMpAccessToken() {
   return String(process.env.MP_ACCESS_TOKEN || process.env.MERCADOPAGO_ACCESS_TOKEN || '').trim();
 }
 
+function getAbacatePayKey() {
+  const k = String(process.env.ABACATEPAY_API_KEY || '').trim();
+  if (!k) return '';
+  if (k.startsWith('abc_dev_') && process.env.ABACATEPAY_ALLOW_DEV !== 'true') return '';
+  return k;
+}
+
+function getActivePixGateway() {
+  if (getAbacatePayKey()) return 'abacatepay';
+  if (getMpAccessToken()) return 'mercadopago';
+  return 'none';
+}
+
+async function fetchAbacatePixStatus(chargeId) {
+  const apiKey = getAbacatePayKey();
+  const id = String(chargeId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!apiKey || !id) return null;
+  const endpoints = [
+    `https://api.abacatepay.com/v2/transparents/check?id=${encodeURIComponent(id)}`,
+    `https://api.abacatepay.com/v1/pixQrCode/check?id=${encodeURIComponent(id)}`
+  ];
+  for (const url of endpoints) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 9000);
+    try {
+      const r = await fetch(url, {
+        signal: ctrl.signal,
+        headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' }
+      });
+      if (!r.ok) continue;
+      const json = await r.json().catch(() => null);
+      const rawStatus = String((json && json.data && json.data.status) || '').toUpperCase();
+      if (rawStatus) {
+        return {
+          rawStatus,
+          status: (rawStatus === 'PAID' || rawStatus === 'APPROVED' || rawStatus === 'COMPLETED') ? 'approved' : rawStatus.toLowerCase(),
+          data: json.data
+        };
+      }
+    } catch {
+      // try fallback endpoint
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return null;
+}
+
 function getEffectivePrepaidPlans() {
   const out = {};
   for (const [k, v] of Object.entries(DEFAULT_PREPAID_PLANS)) {
@@ -1675,13 +1723,15 @@ const server = http.createServer(async (req, res) => {
       videoServer: getMediaStorageStats(),
       cloudDbPermanent: isCloudS3Enabled(),
       mpConfigured: Boolean(getMpAccessToken()),
+      abacateConfigured: Boolean(getAbacatePayKey()),
+      activePixGateway: getActivePixGateway(),
       prepaidPlans: getEffectivePrepaidPlans(),
       connectedClients: sseClients.size,
       dbVersion: db.version
     });
   }
 
-  // 1e. Mercado Pago Official PIX Payment Creation + Polling + Webhook (Option 1 — Instant Auto Unlock!)
+  // 1e. Automatic PIX Payment Creation + Polling + Webhooks (AbacatePay v2 OR Mercado Pago — Instant Auto Unlock!)
   if (pathname === '/api/pay/pix/create' && req.method === 'POST') {
     try {
       const body = await readJsonBody(req, 32 * 1024);
@@ -1695,6 +1745,91 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { ok: false, error: 'Entre com sua conta e CPF antes de gerar o PIX.' });
       }
 
+      // PRIORITY 1: AbacatePay v2 Transparent PIX (shows AbacatePay on bank screen, never personal name!)
+      const abacateKey = getAbacatePayKey();
+      if (abacateKey) {
+        const amountCents = Math.round(Number(plan.price) * 100);
+        const extRef = `${cpfHash}:${plan.id}:${Date.now()}`;
+        const tryCreateAbacate = async (url, payloadObj) => {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 12000);
+          try {
+            const r = await fetch(url, {
+              method: 'POST',
+              signal: ctrl.signal,
+              headers: {
+                Authorization: `Bearer ${abacateKey}`,
+                'Content-Type': 'application/json',
+                Accept: 'application/json'
+              },
+              body: JSON.stringify(payloadObj)
+            });
+            const j = await r.json().catch(() => ({}));
+            return { ok: r.ok, status: r.status, json: j };
+          } finally {
+            clearTimeout(timer);
+          }
+        };
+
+        let abRes = await tryCreateAbacate('https://api.abacatepay.com/v2/transparents/create', {
+          method: 'PIX',
+          data: {
+            amount: amountCents,
+            expiresIn: 1800,
+            description: `CINEFLUX - ${plan.name}`,
+            externalId: extRef,
+            metadata: { cpfHash, planId: plan.id }
+          }
+        });
+        if (!abRes.ok || !abRes.json || !abRes.json.data || !abRes.json.data.id) {
+          abRes = await tryCreateAbacate('https://api.abacatepay.com/v1/pixQrCode/create', {
+            amount: amountCents,
+            expiresIn: 1800,
+            description: `CINEFLUX - ${plan.name}`,
+            metadata: { cpfHash, planId: plan.id, externalId: extRef }
+          });
+        }
+        const abData = abRes && abRes.json && abRes.json.data;
+        if (abRes.ok && abData && abData.id && abData.brCode) {
+          const paymentId = String(abData.id);
+          const qrCodeBase64 = String(abData.brCodeBase64 || '').replace(/^data:image\/\w+;base64,/, '');
+          if (!db.mpPayments || typeof db.mpPayments !== 'object') db.mpPayments = {};
+          db.mpPayments[paymentId] = {
+            paymentId,
+            provider: 'abacatepay',
+            cpfHash,
+            cpfMasked,
+            planId: plan.id,
+            planName: plan.name,
+            days: plan.days,
+            amount: plan.price,
+            status: 'pending',
+            activated: false,
+            createdAt: Date.now()
+          };
+          saveDb();
+          return sendJson(res, 200, {
+            ok: true,
+            mode: 'abacatepay',
+            provider: 'abacatepay',
+            providerLabel: 'AbacatePay',
+            mpConfigured: true,
+            paymentId,
+            status: 'pending',
+            plan,
+            amount: plan.price,
+            qrCode: abData.brCode,
+            qrCodeBase64
+          });
+        }
+        // If AbacatePay fails and Mercado Pago is NOT configured, return clear error; else fall back cleanly to Mercado Pago!
+        if (!getMpAccessToken()) {
+          const errMsg = (abRes.json && (abRes.json.error || abRes.json.message)) || 'Erro ao gerar PIX na AbacatePay.';
+          return sendJson(res, 502, { ok: false, error: String(errMsg) });
+        }
+      }
+
+      // PRIORITY 2: Official Mercado Pago PIX API
       const token = getMpAccessToken();
       if (!token) {
         return sendJson(res, 200, {
@@ -1770,6 +1905,8 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         ok: true,
         mode: 'mercadopago',
+        provider: 'mercadopago',
+        providerLabel: 'Mercado Pago',
         mpConfigured: true,
         paymentId,
         status: mpData.status || 'pending',
@@ -1785,7 +1922,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname === '/api/pay/pix/status' && req.method === 'GET') {
-    const paymentId = String(parsedUrl.searchParams.get('id') || '').replace(/[^\d]/g, '');
+    const paymentId = String(parsedUrl.searchParams.get('id') || '').replace(/[^a-zA-Z0-9_-]/g, '');
     if (!paymentId) return sendJson(res, 400, { ok: false, error: 'ID de pagamento inválido.' });
     const rec = db.mpPayments && db.mpPayments[paymentId];
     if (rec && rec.activated) {
@@ -1797,8 +1934,9 @@ const server = http.createServer(async (req, res) => {
         subscription: (db.subscriptions && db.subscriptions[rec.cpfHash]) || null
       });
     }
-    const mp = await fetchMpPaymentById(paymentId);
-    const liveStatus = (mp && mp.status) || (rec && rec.status) || 'pending';
+    const isAbacate = (rec && rec.provider === 'abacatepay') || paymentId.startsWith('pix_');
+    const live = isAbacate ? await fetchAbacatePixStatus(paymentId) : await fetchMpPaymentById(paymentId);
+    const liveStatus = (live && live.status) || (rec && rec.status) || 'pending';
     if (liveStatus === 'approved' && rec && !rec.activated) {
       rec.status = 'approved';
       rec.activated = true;
@@ -1810,16 +1948,79 @@ const server = http.createServer(async (req, res) => {
         planName: rec.planName,
         days: rec.days,
         paidAmount: rec.amount,
-        method: 'PIX Mercado Pago',
-        invoiceCode: `MP-${paymentId.slice(-6)}`,
+        method: isAbacate ? 'PIX AbacatePay' : 'PIX Mercado Pago',
+        invoiceCode: `${isAbacate ? 'AB' : 'MP'}-${paymentId.slice(-6).toUpperCase()}`,
         mpPaymentId: paymentId
       });
       return sendJson(res, 200, { ok: true, paymentId, status: 'approved', activated: true, subscription: sub });
     }
-    if (rec && mp && mp.status) {
-      rec.status = mp.status;
+    if (rec && live && live.status) {
+      rec.status = live.status;
     }
     return sendJson(res, 200, { ok: true, paymentId, status: liveStatus, activated: false });
+  }
+
+  if (pathname === '/api/pay/abacate-webhook' && (req.method === 'POST' || req.method === 'GET')) {
+    try {
+      const body = req.method === 'POST' ? await readJsonBody(req, 64 * 1024).catch(() => ({})) : {};
+      const expectedSecret = String(process.env.ABACATEPAY_WEBHOOK_SECRET || '').trim();
+      if (expectedSecret) {
+        const qSec = String(parsedUrl.searchParams.get('webhookSecret') || req.headers['x-webhook-secret'] || '').trim();
+        if (qSec && qSec !== expectedSecret) {
+          return sendJson(res, 401, { ok: false, error: 'Invalid webhook secret' });
+        }
+      }
+      const ev = String(body.event || '').toLowerCase();
+      const dataObj = body.data || {};
+      const txObj = dataObj.transparent || dataObj.pixQrCode || dataObj.billing || dataObj;
+      const chargeId = String((txObj && txObj.id) || dataObj.id || '').replace(/[^a-zA-Z0-9_-]/g, '');
+      const isPaidEvent = ev === 'transparent.completed' || ev === 'billing.paid' || ev === 'checkout.completed' || String((txObj && txObj.status) || '').toUpperCase() === 'PAID';
+      if (chargeId && getAbacatePayKey() && isPaidEvent) {
+        const live = await fetchAbacatePixStatus(chargeId);
+        if (live && live.status === 'approved') {
+          if (!db.mpPayments || typeof db.mpPayments !== 'object') db.mpPayments = {};
+          let rec = db.mpPayments[chargeId];
+          const meta = (txObj && txObj.metadata) || {};
+          if (!rec && meta.cpfHash && /^[a-f0-9]{64}$/.test(meta.cpfHash)) {
+            const plans = getEffectivePrepaidPlans();
+            const p = plans[meta.planId] || plans['30d'];
+            rec = {
+              paymentId: chargeId,
+              provider: 'abacatepay',
+              cpfHash: meta.cpfHash,
+              cpfMasked: (db.cpfTrials && db.cpfTrials[meta.cpfHash] && db.cpfTrials[meta.cpfHash].cpfMasked) || '***.***.***-**',
+              planId: p.id,
+              planName: p.name,
+              days: p.days,
+              amount: p.price,
+              status: 'pending',
+              activated: false,
+              createdAt: Date.now()
+            };
+            db.mpPayments[chargeId] = rec;
+          }
+          if (rec && !rec.activated) {
+            rec.status = 'approved';
+            rec.activated = true;
+            rec.approvedAt = Date.now();
+            activateCpfSubscriptionOnServer({
+              cpfHash: rec.cpfHash,
+              cpfMasked: rec.cpfMasked,
+              planId: rec.planId,
+              planName: rec.planName,
+              days: rec.days,
+              paidAmount: rec.amount,
+              method: 'PIX AbacatePay',
+              invoiceCode: `AB-${chargeId.slice(-6).toUpperCase()}`,
+              mpPaymentId: chargeId
+            });
+          }
+        }
+      }
+      return sendJson(res, 200, { ok: true });
+    } catch {
+      return sendJson(res, 200, { ok: true });
+    }
   }
 
   if (pathname === '/api/pay/mp-webhook' && (req.method === 'POST' || req.method === 'GET')) {

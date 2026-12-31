@@ -811,7 +811,9 @@ window.CineFluxAdmin = (function () {
     if (mpCard && isHttp) {
       fetch('/api/network', { cache: 'no-store' }).then((r) => r.ok ? r.json() : null).then((net) => {
         if (!net) return;
-        if (net.mpConfigured) {
+        if (net.activePixGateway === 'abacatepay') {
+          mpCard.innerHTML = '🟢 <strong>PIX Automático AbacatePay ATIVO!</strong> Clientes pagam de qualquer banco (aparece <strong>AbacatePay</strong> no banco, sem seu nome pessoal) e o CINEFLUX libera PC + Celular + Smart TV sozinho em ~3 segundos!';
+        } else if (net.mpConfigured) {
           mpCard.innerHTML = '🟢 <strong>PIX Automático Mercado Pago ATIVO!</strong> Clientes pagam de qualquer banco (Nubank, Itaú, Bradesco, Caixa, Inter...), o dinheiro cai na sua conta <strong>Mercado Pago</strong> e a plataforma libera PC + Celular + Smart TV sozinha em ~3 segundos!';
         } else {
           mpCard.innerHTML = '🟡 <strong>PIX Automático aguardando conexão com o Mercado Pago (MP_ACCESS_TOKEN no Render).</strong> Assim que conectar sua conta Mercado Pago, a liberação fica 100% automática. Enquanto isso, seus 4 planos + Códigos de Recarga abaixo já funcionam normalmente!';

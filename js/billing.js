@@ -516,14 +516,15 @@ window.CineFluxBilling = (function () {
       const data = await resp.json().catch(() => null);
       if (seq !== state.pixRequestSeq) return; // User switched plan while request was in flight
 
-      if (resp.ok && data && data.ok && data.mode === 'mercadopago' && data.qrCode) {
+      if (resp.ok && data && data.ok && (data.mode === 'mercadopago' || data.mode === 'abacatepay') && data.qrCode) {
         state.activePixMode = 'mercadopago';
         state.activeMpPaymentId = data.paymentId;
+        const providerName = data.providerLabel || (data.mode === 'abacatepay' ? 'AbacatePay' : 'Mercado Pago');
 
         if (dom.pixCodeInput) dom.pixCodeInput.value = data.qrCode;
         if (dom.pixAmountLabel) dom.pixAmountLabel.textContent = `${formatBRL(data.amount)} · ${data.plan.name}`;
         if (dom.pixRecipientLabel) {
-          dom.pixRecipientLabel.textContent = 'Pague de qualquer banco · Recebimento Oficial via Mercado Pago';
+          dom.pixRecipientLabel.textContent = `Pague de qualquer banco · Recebimento Oficial via ${providerName}`;
         }
         if (dom.pixLiveStatus && dom.pixLiveStatusText) {
           dom.pixLiveStatus.classList.remove('status-warn');
