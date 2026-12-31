@@ -144,21 +144,22 @@
 
     <div class="dl-actions">
       <a id="dl-btn-apk" href="/download/CINEFLUX.apk" class="btn btn-white" hidden>⬇ Baixar CINEFLUX.apk (Celular Android)</a>
-      <a id="dl-btn-tv-apk" href="/download/CINEFLUX-TV.apk" class="btn btn-primary" hidden>📺 Baixar CINEFLUX-TV.apk (Smart TV / Pendrive USB)</a>
+      <a id="dl-btn-tvbox-apk" href="/download/CINEFLUX-TVBOX.apk" class="btn btn-primary" hidden>📦 Baixar CINEFLUX-TVBOX.apk (TV Box · Pendrive USB)</a>
+      <a id="dl-btn-tv-apk" href="/download/CINEFLUX-TV.apk" class="btn btn-glass" hidden>📺 Baixar CINEFLUX-TV.apk (Smart TV Android / TCL)</a>
       <button id="dl-btn-install" class="btn btn-glass" type="button">📲 Instalar Atalho no Celular Agora</button>
       <button id="dl-btn-whatsapp" class="btn btn-whatsapp" type="button">💬 Enviar App pelo WhatsApp</button>
       <a href="/app" class="btn btn-glass">▶ Abrir App Celular</a>
     </div>
 
     <div id="dl-apk-ready-note" class="dl-apk-note" hidden>
-      ✅ Apps prontos! <strong>CINEFLUX.apk</strong> (celular) e <strong>CINEFLUX-TV.apk</strong> (copie no <strong>Pendrive USB</strong> e instale na TV TCL / Android TV / Google TV / Fire TV / TV Box!).
+      ✅ Apps prontos! <strong>CINEFLUX.apk</strong> (celular), <strong>CINEFLUX-TVBOX.apk</strong> (TV Box via Pendrive USB) e <strong>CINEFLUX-TV.apk</strong> (Smart TV TCL / Android TV / Google TV / Fire TV).
     </div>
 
     <div id="dl-tv-steps" class="dl-steps-card">
-      <strong>📺 Como instalar na Smart TV (Pendrive USB ou Navegador):</strong>
+      <strong>📦 Como instalar na TV Box e Smart TV via Pendrive USB:</strong>
       <ol>
-        <li><strong>TCL, Android TV, Google TV, Philco, Philips, Xiaomi, Fire TV e TV Box:</strong> clique em <strong>"📺 Baixar CINEFLUX-TV.apk"</strong> acima, copie o arquivo para um <strong>Pendrive USB</strong>, plugue na TV, abra o <strong>Gerenciador de Arquivos</strong> da TV e clique em <strong>CINEFLUX-TV.apk → Instalar</strong>!</li>
-        <li><strong>Samsung (Tizen) e LG (webOS):</strong> essas TVs não instalam arquivos <code>.apk</code>, mas você usa o <strong>CINEFLUX TV em tela cheia com o controle remoto</strong> abrindo o <strong>Navegador da TV</strong> e acessando: <strong style="color:#fde047;">cineflux-streaming.onrender.com/tv</strong></li>
+        <li><strong>TV Box (MXQ Pro, TX3, TX9, X96, Aquário, Mi Box, Fire TV, BTV, HTV) e Smart TV Android (TCL, Philco, Philips, Sony):</strong> baixe <strong>"📦 CINEFLUX-TVBOX.apk"</strong> acima, copie para um <strong>Pendrive USB (FAT32)</strong>, plugue na TV Box, abra <strong>FileBrowser / Gerenciador de Arquivos / AppInstaller</strong> e clique em <strong>CINEFLUX-TVBOX.apk → Instalar</strong>!</li>
+        <li><strong>Samsung (Tizen) e LG (webOS):</strong> abra o <strong>Navegador da TV</strong> e acesse: <strong style="color:#fde047;">cineflux-streaming.onrender.com/tv</strong></li>
       </ol>
     </div>
 
@@ -187,6 +188,7 @@
       const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent || '');
       const stepsEl = document.getElementById('dl-steps');
       const apkBtn = document.getElementById('dl-btn-apk');
+      const tvBoxApkBtn = document.getElementById('dl-btn-tvbox-apk');
       const tvApkBtn = document.getElementById('dl-btn-tv-apk');
       const apkNote = document.getElementById('dl-apk-ready-note');
       const installBtn = document.getElementById('dl-btn-install');
@@ -251,10 +253,17 @@
             apkBtn.hidden = false;
             apkNote.hidden = false;
           }
-          if (net.tvApkAvailable && net.tvApkUrl && tvApkBtn) {
-            tvApkBtn.href = net.tvApkUrl;
-            tvApkBtn.textContent = `📺 Baixar CINEFLUX-TV.apk — Smart TV / Pendrive (${net.tvApkSizeMB} MB)`;
-            tvApkBtn.hidden = false;
+          if (net.tvApkAvailable && net.tvApkUrl) {
+            if (tvBoxApkBtn && net.tvBoxApkUrl) {
+              tvBoxApkBtn.href = net.tvBoxApkUrl;
+              tvBoxApkBtn.textContent = `📦 Baixar CINEFLUX-TVBOX.apk — TV Box / Pendrive (${net.tvApkSizeMB} MB)`;
+              tvBoxApkBtn.hidden = false;
+            }
+            if (tvApkBtn) {
+              tvApkBtn.href = net.tvApkUrl;
+              tvApkBtn.textContent = `📺 Baixar CINEFLUX-TV.apk — Smart TV Android (${net.tvApkSizeMB} MB)`;
+              tvApkBtn.hidden = false;
+            }
             apkNote.hidden = false;
           }
         }).catch(() => {});

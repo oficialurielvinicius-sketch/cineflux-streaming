@@ -1905,8 +1905,9 @@ const server = http.createServer(async (req, res) => {
       tvApkAvailable: hasTvApk,
       tvApkSizeMB,
       tvApkUrl: hasTvApk ? `${origin}/download/CINEFLUX-TV.apk` : null,
+      tvBoxApkUrl: hasTvApk ? `${origin}/download/CINEFLUX-TVBOX.apk` : null,
       latestApkVersion: '2.2.0',
-      latestTvApkVersion: '1.0.0',
+      latestTvApkVersion: '2.0.0',
       latestApkNotes: '🪪 Cadastro com CPF (7 dias grátis por CPF) · 📱 Layout 100% responsivo no celular · ☁️ Nuvem Privada Backblaze B2 · 📺 Tela horizontal automática',
       videoServer: getMediaStorageStats(),
       cloudDbPermanent: isCloudS3Enabled(),
@@ -2742,16 +2743,20 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // 1b2. Direct Smart TV / Android TV APK Download Route (Pendrive USB / TCL / Google TV / Fire TV / TV Box!)
-  if (pathname === '/download/CINEFLUX-TV.apk' && (req.method === 'GET' || req.method === 'HEAD')) {
-    const tvApkFile = path.join(ROOT, 'downloads', 'CINEFLUX-TV.apk');
+  // 1b2. Direct Smart TV & TV Box APK Download Routes (Pendrive USB / MXQ / TX3 / X96 / Mi Box / TCL / Fire TV!)
+  if ((pathname === '/download/CINEFLUX-TV.apk' || pathname === '/download/CINEFLUX-TVBOX.apk') && (req.method === 'GET' || req.method === 'HEAD')) {
+    const isTvBox = pathname === '/download/CINEFLUX-TVBOX.apk';
+    const preferredFile = path.join(ROOT, 'downloads', isTvBox ? 'CINEFLUX-TVBOX.apk' : 'CINEFLUX-TV.apk');
+    const fallbackFile = path.join(ROOT, 'downloads', 'CINEFLUX-TV.apk');
+    const tvApkFile = fs.existsSync(preferredFile) ? preferredFile : fallbackFile;
     if (!fs.existsSync(tvApkFile)) {
-      return sendJson(res, 404, { error: 'Arquivo CINEFLUX-TV.apk ainda não compilado na pasta downloads/.' });
+      return sendJson(res, 404, { error: 'Arquivo CINEFLUX-TVBOX.apk ainda não compilado na pasta downloads/.' });
     }
     const stat = fs.statSync(tvApkFile);
+    const outName = isTvBox ? 'CINEFLUX-TVBOX.apk' : 'CINEFLUX-TV.apk';
     res.writeHead(200, {
       'Content-Type': 'application/vnd.android.package-archive',
-      'Content-Disposition': 'attachment; filename="CINEFLUX-TV.apk"',
+      'Content-Disposition': `attachment; filename="${outName}"`,
       'Content-Length': stat.size,
       'Cache-Control': 'no-cache'
     });
