@@ -534,12 +534,14 @@ window.CineFluxBilling = (function () {
         state.activePixMode = 'cakto';
         state.activeCheckoutUrl = data.checkoutUrl;
         const isTv = document.body.classList.contains('is-smart-tv');
+        const isPhoneApp = document.body.classList.contains('is-mobile-app') || window.innerWidth <= 760;
 
-        // Hide QR box (on PC/Mobile) AND fake copy-code input box in Cakto mode so users NEVER paste a URL into bank PIX Copia e Cola!
-        // On Smart TV ONLY, keep QR visible with unmistakable "USE A CÂMERA DO CELULAR" guidance.
+        // Keep QR visible on PC & Smart TV with unmistakable "USE A CÂMERA DO CELULAR" warning!
+        // Hide copy-code box always in Cakto mode (so nobody pastes a URL into bank PIX Copia e Cola),
+        // and hide QR only on phone screens where user taps the red button directly.
         if (dom.pixGrid) {
           dom.pixGrid.classList.add('pix-grid-cakto');
-          dom.pixGrid.classList.toggle('pix-grid-no-qr', !isTv);
+          dom.pixGrid.classList.toggle('pix-grid-no-qr', isPhoneApp && !isTv);
         }
 
         if (dom.pixCodeInput) dom.pixCodeInput.value = data.checkoutUrl;
@@ -553,8 +555,10 @@ window.CineFluxBilling = (function () {
         }
         if (dom.pixStepsText) {
           dom.pixStepsText.innerHTML = isTv
-            ? '📷 <strong>NA SMART TV:</strong> aponte a <strong>CÂMERA NORMAL do celular</strong> (não o app do banco!) para o QR Code ao lado para abrir o checkout da <strong>Cakto Pay</strong> no celular. Lá você gera o PIX oficial e paga no banco — assim que aprovar, a TV libera sozinha!'
-            : 'Clique no botão abaixo para abrir o checkout oficial da <strong>Cakto Pay</strong> e gerar seu <strong>QR Code PIX</strong> (lido por Nubank, Itaú, Bradesco, Caixa, Inter, Santander, Mercado Pago...). Assim que o PIX aprovar, o CINEFLUX libera <strong>automaticamente</strong> no PC, Celular e Smart TV!';
+            ? '📷 <strong>Aponte a CÂMERA normal do celular</strong> (não o leitor PIX do banco!) para o QR Code ao lado para abrir o checkout da <strong>Cakto Pay</strong> no celular. Lá você gera o PIX oficial — assim que pagar, a TV libera sozinha!'
+            : (isPhoneApp
+                ? 'Clique no botão abaixo para abrir a tela oficial da <strong>Cakto Pay</strong> e gerar seu <strong>QR Code PIX / Copia e Cola</strong>. Assim que aprovar, seu acesso libera <strong>automaticamente</strong> no Celular, PC e Smart TV!'
+                : '📷 <strong>Pelo celular:</strong> escaneie o QR Code ao lado com a <strong>CÂMERA normal do celular</strong> (não o app do banco!) — ou clique no botão abaixo para abrir a <strong>Cakto Pay</strong> e gerar seu PIX oficial. Liberação <strong>automática</strong>!');
         }
         if (dom.btnCheckPix) {
           dom.btnCheckPix.textContent = isTv
@@ -562,10 +566,11 @@ window.CineFluxBilling = (function () {
             : `⚡ Gerar PIX Agora — ${formatBRL(data.amount)} (Cakto Pay)`;
           dom.btnCheckPix.disabled = false;
         }
-        if (dom.btnCopyPix) dom.btnCopyPix.textContent = '📋 Copiar Link';
-        if (dom.pixTimerLabel) dom.pixTimerLabel.textContent = '📷 Use a CÂMERA do celular (não o app do banco)';
+        if (dom.pixTimerLabel) {
+          dom.pixTimerLabel.innerHTML = '📷 Escaneie com a <strong>CÂMERA</strong> do celular<span class="pix-qr-warn-sub">Não use o leitor PIX do banco</span>';
+        }
 
-        if (isTv) {
+        if (!isPhoneApp || isTv) {
           const qrImgUrl = `https://api.qrserver.com/v1/create-qr-code/?size=210x210&margin=6&data=${encodeURIComponent(data.checkoutUrl)}`;
           showQrImageOrCanvas(qrImgUrl, data.checkoutUrl);
         }

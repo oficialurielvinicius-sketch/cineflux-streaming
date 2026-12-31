@@ -3,7 +3,7 @@
  * Enables native "Add to Home Screen / Install App" on Android & iOS
  * while keeping API sync and catalog always fresh (network-first).
  */
-const CACHE_NAME = 'cineflux-app-v2026-04-cpf';
+const CACHE_NAME = 'cineflux-app-v2026-05-cakto';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

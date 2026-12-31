@@ -3868,6 +3868,25 @@ body.is-smart-tv .player-subtitle-box.sub-lg { font-size: 20px; }
 .pix-grid.pix-grid-cakto .pix-copy-row {
   display: none !important;
 }
+.pix-timer {
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #fde68a;
+  text-align: center;
+  line-height: 1.3;
+}
+.pix-qr-warn-sub {
+  display: block;
+  margin-top: 3px;
+  font-size: 0.67rem;
+  font-weight: 700;
+  color: #fca5a5;
+}
+@media (max-width: 760px) {
+  .pix-grid.pix-grid-cakto .pix-qr-box {
+    display: none !important;
+  }
+}
 
 .pix-qr-box {
   display: flex;
