@@ -671,11 +671,11 @@
       <article class="poster-card" data-detail-id="${item.id}" tabindex="0" aria-label="${item.title}">
         <img class="poster-img" src="${item.poster}" alt="${item.title}" loading="lazy">
         <div class="poster-top-badges">
-          <div style="display:flex; gap:5px; align-items:center;">
+          <div class="poster-badges-left">
             ${item.isNew ? '<span class="card-pill card-pill-new">NOVO</span>' : ''}
             ${item.imdbRating ? `<span class="imdb-card-pill">IMDb ${Number(item.imdbRating).toFixed(1)}</span>` : ''}
           </div>
-          <div style="display:flex; gap:5px;">
+          <div class="poster-badges-right">
             <span class="card-pill card-pill-4k">${item.quality}</span>
             <span class="card-pill card-pill-dub">DUB</span>
           </div>

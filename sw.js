@@ -3,7 +3,7 @@
  * Enables native "Add to Home Screen / Install App" on Android & iOS
  * while keeping API sync and catalog always fresh (network-first).
  */
-const CACHE_NAME = 'cineflux-app-v2026-06-icons';
+const CACHE_NAME = 'cineflux-app-v2026-07-badges';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
