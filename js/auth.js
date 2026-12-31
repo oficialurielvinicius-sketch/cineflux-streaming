@@ -12,8 +12,8 @@ window.CineFluxAuth = (function () {
     accounts: [],
     currentUser: null,
     mode: 'register', // 'register' | 'login' | 'otp' | 'cpf'
-    regMethod: 'email', // 'email' | 'phone'
-    loginMethod: 'email', // 'email' | 'phone'
+    regMethod: 'cpf', // 'cpf' | 'email' | 'phone'
+    loginMethod: 'cpf', // 'cpf' | 'email' | 'phone'
     selectedPlan: 'premium-4k',
     pendingRegistration: null,
     pendingOnSuccess: null,
@@ -161,8 +161,10 @@ window.CineFluxAuth = (function () {
 
     // Login fields
     dom.loginMethodBtns = document.querySelectorAll('[data-login-method]');
+    dom.loginCpfGroup = document.getElementById('login-cpf-group');
     dom.loginEmailGroup = document.getElementById('login-email-group');
     dom.loginPhoneGroup = document.getElementById('login-phone-group');
+    dom.loginCpf = document.getElementById('login-cpf');
     dom.loginEmail = document.getElementById('login-email');
     dom.loginDdi = document.getElementById('login-ddi');
     dom.loginPhone = document.getElementById('login-phone');
@@ -170,6 +172,7 @@ window.CineFluxAuth = (function () {
     dom.loginTogglePass = document.getElementById('login-toggle-pass');
     dom.loginError = document.getElementById('login-error');
     dom.formLogin = document.getElementById('form-login');
+    dom.btnRegisterSubmit = document.getElementById('btn-register-submit');
     dom.btnSwitchToRegister = document.getElementById('btn-switch-to-register');
     dom.btnSwitchToLogin = document.getElementById('btn-switch-to-login');
 
@@ -282,23 +285,31 @@ window.CineFluxAuth = (function () {
   }
 
   function setRegMethod(method) {
-    state.regMethod = method;
+    state.regMethod = (method === 'email' || method === 'phone') ? method : 'cpf';
     dom.regError.hidden = true;
-    dom.regMethodBtns.forEach((b) => b.classList.toggle('active', b.dataset.regMethod === method));
-    dom.regEmailGroup.hidden = method !== 'email';
-    dom.regPhoneGroup.hidden = method !== 'phone';
-    if (method === 'email') dom.regEmail.focus();
-    else dom.regPhone.focus();
+    dom.regMethodBtns.forEach((b) => b.classList.toggle('active', b.dataset.regMethod === state.regMethod));
+    if (dom.regEmailGroup) dom.regEmailGroup.hidden = state.regMethod !== 'email';
+    if (dom.regPhoneGroup) dom.regPhoneGroup.hidden = state.regMethod !== 'phone';
+    if (dom.btnRegisterSubmit) {
+      dom.btnRegisterSubmit.textContent = state.regMethod === 'cpf'
+        ? 'Criar Conta Só com CPF (7 Dias Grátis)'
+        : 'Continuar e Verificar Conta';
+    }
+    if (state.regMethod === 'email') dom.regEmail?.focus();
+    else if (state.regMethod === 'phone') dom.regPhone?.focus();
+    else dom.regCpf?.focus();
   }
 
   function setLoginMethod(method) {
-    state.loginMethod = method;
+    state.loginMethod = (method === 'email' || method === 'phone') ? method : 'cpf';
     dom.loginError.hidden = true;
-    dom.loginMethodBtns.forEach((b) => b.classList.toggle('active', b.dataset.loginMethod === method));
-    dom.loginEmailGroup.hidden = method !== 'email';
-    dom.loginPhoneGroup.hidden = method !== 'phone';
-    if (method === 'email') dom.loginEmail.focus();
-    else dom.loginPhone.focus();
+    dom.loginMethodBtns.forEach((b) => b.classList.toggle('active', b.dataset.loginMethod === state.loginMethod));
+    if (dom.loginCpfGroup) dom.loginCpfGroup.hidden = state.loginMethod !== 'cpf';
+    if (dom.loginEmailGroup) dom.loginEmailGroup.hidden = state.loginMethod !== 'email';
+    if (dom.loginPhoneGroup) dom.loginPhoneGroup.hidden = state.loginMethod !== 'phone';
+    if (state.loginMethod === 'email') dom.loginEmail?.focus();
+    else if (state.loginMethod === 'phone') dom.loginPhone?.focus();
+    else dom.loginCpf?.focus();
   }
 
   function openModal(mode = 'register', method = null, options = {}) {
@@ -309,10 +320,9 @@ window.CineFluxAuth = (function () {
       dom.authGateBanner.hidden = !state.fromPlayGate;
     }
     setMode(mode);
-    if (method === 'email' || method === 'phone') {
-      if (mode === 'register') setRegMethod(method);
-      if (mode === 'login') setLoginMethod(method);
-    }
+    const chosenMethod = (method === 'cpf' || method === 'email' || method === 'phone') ? method : 'cpf';
+    if (mode === 'register') setRegMethod(chosenMethod);
+    if (mode === 'login') setLoginMethod(chosenMethod);
     dom.authModal.hidden = false;
     document.body.classList.add('no-scroll');
   }
@@ -395,7 +405,7 @@ window.CineFluxAuth = (function () {
       if (state.accounts.some((a) => a.email && a.email === email)) {
         return showError(dom.regError, 'Este e-mail já está cadastrado. Clique em "Entrar" para acessar sua conta.');
       }
-    } else {
+    } else if (state.regMethod === 'phone') {
       const digits = normalizePhoneDigits(dom.regPhone.value);
       if (!isValidPhone(digits)) {
         return showError(dom.regError, 'Digite um número de telefone válido com DDD (10 ou 11 dígitos).');
@@ -452,6 +462,12 @@ window.CineFluxAuth = (function () {
       verified: true,
       createdAt: new Date().toLocaleDateString('pt-BR')
     };
+
+    // Fast 1-step registration when signing up with CPF only (no email/SMS OTP needed!)
+    if (state.regMethod === 'cpf') {
+      await finalizePendingRegistration();
+      return;
+    }
 
     dom.otpDestination.textContent = state.regMethod === 'email'
       ? `e-mail ${email}`
@@ -511,16 +527,7 @@ window.CineFluxAuth = (function () {
     return result;
   }
 
-  async function handleConfirmOtp() {
-    dom.otpError.hidden = true;
-    const entered = [...dom.otpInputs].map((i) => i.value.trim()).join('');
-    if (entered.length < 6) {
-      return showError(dom.otpError, 'Digite os 6 dígitos do código de verificação.');
-    }
-    if (entered !== state.otpCode) {
-      return showError(dom.otpError, 'Código incorreto. Verifique o código exibido acima e tente novamente.');
-    }
-
+  async function finalizePendingRegistration() {
     const pending = state.pendingRegistration;
     if (!pending) return;
 
@@ -560,6 +567,18 @@ window.CineFluxAuth = (function () {
     if (typeof onDone === 'function') {
       setTimeout(() => onDone(), 60);
     }
+  }
+
+  async function handleConfirmOtp() {
+    dom.otpError.hidden = true;
+    const entered = [...dom.otpInputs].map((i) => i.value.trim()).join('');
+    if (entered.length < 6) {
+      return showError(dom.otpError, 'Digite os 6 dígitos do código de verificação.');
+    }
+    if (entered !== state.otpCode) {
+      return showError(dom.otpError, 'Código incorreto. Verifique o código exibido acima e tente novamente.');
+    }
+    await finalizePendingRegistration();
   }
 
   async function syncCurrentUserTrialFromServer() {
@@ -625,8 +644,23 @@ window.CineFluxAuth = (function () {
   }
 
   /* ========================================================================
-     LOGIN FLOW (E-mail or Phone)
+     LOGIN FLOW (CPF, E-mail or Phone — with cross-device cloud refresh!)
      ======================================================================== */
+  async function refreshAccountsFromServerOnce() {
+    if (!isServerOnline()) return;
+    try {
+      const r = await fetch('/api/state', { cache: 'no-store' });
+      const data = await r.json();
+      if (r.ok && data && data.data && typeof data.data.cineflux_accounts_v1 === 'string') {
+        const remote = JSON.parse(data.data.cineflux_accounts_v1);
+        if (Array.isArray(remote) && remote.length) {
+          state.accounts = remote;
+          localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(remote));
+        }
+      }
+    } catch {}
+  }
+
   async function handleLoginSubmit(e) {
     e.preventDefault();
     dom.loginError.hidden = true;
@@ -636,21 +670,31 @@ window.CineFluxAuth = (function () {
       return showError(dom.loginError, 'Digite sua senha.');
     }
 
-    let found = null;
-    if (state.loginMethod === 'email') {
-      const email = dom.loginEmail.value.trim().toLowerCase();
-      if (!isValidEmail(email)) {
-        return showError(dom.loginError, 'Informe um e-mail válido.');
+    const findMatchingAccount = () => {
+      if (state.loginMethod === 'cpf') {
+        const cpfDigits = normalizeCpfDigits(dom.loginCpf ? dom.loginCpf.value : '');
+        if (!isValidCPF(cpfDigits)) return { err: 'Informe um CPF válido (11 dígitos).' };
+        const cpfHash = hashCpfSync(cpfDigits);
+        return { acc: state.accounts.find((a) => a.cpfHash && a.cpfHash === cpfHash) || null };
       }
-      found = state.accounts.find((a) => a.email && a.email === email);
-    } else {
+      if (state.loginMethod === 'email') {
+        const email = dom.loginEmail.value.trim().toLowerCase();
+        if (!isValidEmail(email)) return { err: 'Informe um e-mail válido.' };
+        return { acc: state.accounts.find((a) => a.email && a.email === email) || null };
+      }
       const digits = normalizePhoneDigits(dom.loginPhone.value);
-      if (!isValidPhone(digits)) {
-        return showError(dom.loginError, 'Informe seu telefone com DDD.');
-      }
+      if (!isValidPhone(digits)) return { err: 'Informe seu telefone com DDD.' };
       const phone = `${dom.loginDdi.value}${digits}`;
-      found = state.accounts.find((a) => a.phone && a.phone === phone);
+      return { acc: state.accounts.find((a) => a.phone && a.phone === phone) || null };
+    };
+
+    let lookup = findMatchingAccount();
+    if (lookup.err) return showError(dom.loginError, lookup.err);
+    if (!lookup.acc) {
+      await refreshAccountsFromServerOnce();
+      lookup = findMatchingAccount();
     }
+    const found = lookup.acc;
 
     if (!found) {
       return showError(dom.loginError, 'Conta não encontrada. Crie uma conta gratuitamente na aba "Criar Conta".');
@@ -690,7 +734,7 @@ window.CineFluxAuth = (function () {
      ======================================================================== */
   function openAccountModal() {
     if (!state.currentUser) {
-      openModal('register', 'email');
+      openModal('register', 'cpf');
       return;
     }
     renderAccountModal();
@@ -853,7 +897,7 @@ window.CineFluxAuth = (function () {
     });
     document.getElementById('btn-account-new')?.addEventListener('click', () => {
       closeAccountModal();
-      openModal('register', 'email');
+      openModal('register', 'cpf');
     });
   }
 
@@ -892,7 +936,7 @@ window.CineFluxAuth = (function () {
         input.value = formatPhoneBR(input.value);
       });
     });
-    [dom.regCpf, dom.linkCpfInput].forEach((input) => {
+    [dom.regCpf, dom.loginCpf, dom.linkCpfInput].forEach((input) => {
       if (!input) return;
       input.addEventListener('input', () => {
         input.value = formatCPF(input.value);
@@ -977,9 +1021,9 @@ window.CineFluxAuth = (function () {
       window.CineFluxToast?.(`Novo código enviado: ${state.otpCode}`);
     });
 
-    // Global entry triggers
-    dom.btnNavAuth?.addEventListener('click', () => openModal('register', 'email'));
-    dom.btnNavLogin?.addEventListener('click', () => openModal('login', 'email'));
+    // Global entry triggers (default to fastest CPF tab; Email & Phone 1 click away!)
+    dom.btnNavAuth?.addEventListener('click', () => openModal('register', 'cpf'));
+    dom.btnNavLogin?.addEventListener('click', () => openModal('login', 'cpf'));
     document.getElementById('btn-mobile-auth')?.addEventListener('click', () => {
       const dr = document.getElementById('mobile-drawer');
       if (dr) dr.hidden = true;
@@ -987,7 +1031,7 @@ window.CineFluxAuth = (function () {
         if (!state.currentUser.cpfHash) openCpfLinkModal();
         else openAccountModal();
       } else {
-        openModal('register', 'email');
+        openModal('register', 'cpf');
       }
     });
     dom.btnPopoverAccount?.addEventListener('click', () => {
@@ -998,7 +1042,7 @@ window.CineFluxAuth = (function () {
       document.getElementById('profile-popover').hidden = true;
       logout();
     });
-    document.getElementById('footer-open-auth')?.addEventListener('click', () => openModal('register', 'email'));
+    document.getElementById('footer-open-auth')?.addEventListener('click', () => openModal('register', 'cpf'));
 
     // Escape key closes auth/account modals
     document.addEventListener('keydown', (e) => {

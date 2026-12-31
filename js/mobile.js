@@ -359,7 +359,7 @@
       if (user && !user.cpfHash) {
         window.CineFluxAuth?.openCpfLinkModal();
       } else {
-        window.CineFluxAuth?.openModal('register', 'email');
+        window.CineFluxAuth?.openModal('register', 'cpf');
       }
     });
 
@@ -377,7 +377,7 @@
       closeSheet();
       const user = window.CineFluxAuth?.getCurrentUser();
       if (user) window.CineFluxAuth.openAccountModal();
-      else window.CineFluxAuth?.openModal('register', 'email');
+      else window.CineFluxAuth?.openModal('register', 'cpf');
     });
     document.getElementById('sheet-btn-profiles')?.addEventListener('click', () => {
       closeSheet();

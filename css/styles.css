@@ -747,6 +747,15 @@ input:-webkit-autofill:focus {
   background: rgba(255, 255, 255, 0.045);
   border: 1px solid var(--border-subtle);
 }
+.method-switcher.method-switcher-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.method-switcher.method-switcher-3 .method-btn {
+  font-size: 0.78rem;
+  gap: 4px;
+  padding: 0 6px;
+  white-space: nowrap;
+}
 
 .method-btn {
   display: inline-flex;

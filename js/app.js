@@ -380,7 +380,7 @@
   function openProfileGate() {
     const user = window.CineFluxAuth ? window.CineFluxAuth.getCurrentUser() : null;
     if (!user) {
-      window.CineFluxAuth?.openModal('register', 'email');
+      window.CineFluxAuth?.openModal('register', 'cpf');
       showToast('Crie ou entre na sua conta para gerenciar perfis.');
       return;
     }
@@ -397,7 +397,7 @@
   function openCreateProfileModal() {
     const user = window.CineFluxAuth ? window.CineFluxAuth.getCurrentUser() : null;
     if (!user) {
-      window.CineFluxAuth?.openModal('register', 'email');
+      window.CineFluxAuth?.openModal('register', 'cpf');
       return;
     }
     const list = ensurePrimaryProfile(user);

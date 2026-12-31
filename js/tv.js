@@ -547,7 +547,7 @@ window.CineFluxTV = (function () {
         if (window.CineFluxTvLogin) {
           window.CineFluxTvLogin.openTvQrModal({ reason: 'manual' });
         } else {
-          window.CineFluxAuth?.openModal('register', 'email');
+          window.CineFluxAuth?.openModal('register', 'cpf');
         }
       } else if (!user.cpfHash) {
         window.CineFluxAuth?.openCpfLinkModal();

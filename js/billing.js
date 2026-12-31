@@ -698,7 +698,7 @@ window.CineFluxBilling = (function () {
     const status = getStatus();
 
     if (status.mode === 'guest') {
-      window.CineFluxAuth?.openModal('register', 'email', {
+      window.CineFluxAuth?.openModal('register', 'cpf', {
         reason: options.onSuccessPlay ? 'play' : 'trial',
         onSuccess: options.onSuccessPlay ? () => ensureCanWatch(options.onSuccessPlay) : null
       });
@@ -777,7 +777,7 @@ window.CineFluxBilling = (function () {
         window.CineFluxToast?.('📱 Escaneie o QR Code com seu celular para entrar na TV e dar Play!');
         return false;
       }
-      window.CineFluxAuth?.openModal('register', 'email', {
+      window.CineFluxAuth?.openModal('register', 'cpf', {
         reason: 'play',
         onSuccess: () => ensureCanWatch(onAllowedPlay)
       });

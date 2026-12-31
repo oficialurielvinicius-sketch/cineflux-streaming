@@ -454,19 +454,20 @@
           </div>
         </div>
 
-        <!-- PANEL 1: REGISTER (E-mail or Phone + Mandatory CPF for 7-Day Free Trial) -->
+        <!-- PANEL 1: REGISTER (Só CPF, E-mail or Phone — 7-Day Free Trial per CPF) -->
         <div id="auth-panel-register" class="auth-panel">
           <h2 id="auth-modal-heading" class="auth-heading">Crie sua conta e ganhe 7 dias grátis</h2>
-          <p class="auth-sub">Cadastre-se com <strong>E-mail ou Telefone</strong> + <strong>CPF</strong>. <strong>7 dias gratuitos por CPF</strong>; após isso, assinatura mensal.</p>
+          <p class="auth-sub">Cadastre-se <strong>só com CPF</strong>, ou adicione <strong>E-mail ou Telefone</strong>. <strong>7 dias grátis por CPF</strong>.</p>
 
-          <div class="method-switcher" role="group" aria-label="Método de cadastro">
-            <button class="method-btn active" data-reg-method="email" type="button">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
-              Usar E-mail
+          <div class="method-switcher method-switcher-3" role="group" aria-label="Método de cadastro">
+            <button class="method-btn active" data-reg-method="cpf" type="button">
+              🪪 Só CPF
+            </button>
+            <button class="method-btn" data-reg-method="email" type="button">
+              📧 E-mail
             </button>
             <button class="method-btn" data-reg-method="phone" type="button">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
-              Usar Telefone
+              📱 Telefone
             </button>
           </div>
 
@@ -479,10 +480,10 @@
             <div class="form-field">
               <label for="reg-cpf">CPF * <span class="label-cpf-hint">· 🎁 7 dias grátis por CPF (uso único)</span></label>
               <input id="reg-cpf" type="text" inputmode="numeric" class="text-input" placeholder="000.000.000-00" maxlength="14" autocomplete="off" required>
-              <span class="cpf-privacy-note">🔒 Seu CPF é validado com criptografia SHA-256 apenas para liberar seus 7 dias grátis (1 teste por CPF).</span>
+              <span class="cpf-privacy-note">🔒 Seu CPF é validado com criptografia SHA-256 apenas para liberar seus 7 dias grátis e permitir entrar pelo CPF.</span>
             </div>
 
-            <div id="reg-email-group" class="form-field">
+            <div id="reg-email-group" class="form-field" hidden>
               <label for="reg-email">Endereço de E-mail</label>
               <input id="reg-email" type="email" class="text-input" placeholder="seunome@email.com" autocomplete="email">
             </div>
@@ -539,7 +540,7 @@
 
             <div id="reg-error" class="form-error" role="alert" hidden></div>
 
-            <button class="btn btn-primary auth-submit-btn" type="submit">Continuar e Verificar Conta</button>
+            <button id="btn-register-submit" class="btn btn-primary auth-submit-btn" type="submit">Criar Conta e Liberar 7 Dias Grátis</button>
           </form>
 
           <p class="auth-switch-hint">
@@ -580,24 +581,30 @@
           </div>
         </div>
 
-        <!-- PANEL 3: LOGIN (E-mail or Phone) -->
+        <!-- PANEL 3: LOGIN (CPF, E-mail or Phone) -->
         <div id="auth-panel-login" class="auth-panel" hidden>
           <h2 class="auth-heading">Bem-vindo de volta</h2>
-          <p class="auth-sub">Entre usando seu <strong>E-mail</strong> ou <strong>Número de Telefone</strong> cadastrado.</p>
+          <p class="auth-sub">Entre usando seu <strong>CPF</strong>, <strong>E-mail</strong> ou <strong>Telefone</strong> cadastrado.</p>
 
-          <div class="method-switcher" role="group" aria-label="Método de login">
-            <button class="method-btn active" data-login-method="email" type="button">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
-              Com E-mail
+          <div class="method-switcher method-switcher-3" role="group" aria-label="Método de login">
+            <button class="method-btn active" data-login-method="cpf" type="button">
+              🪪 Com CPF
+            </button>
+            <button class="method-btn" data-login-method="email" type="button">
+              📧 E-mail
             </button>
             <button class="method-btn" data-login-method="phone" type="button">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
-              Com Telefone
+              📱 Telefone
             </button>
           </div>
 
           <form id="form-login" class="auth-form" novalidate>
-            <div id="login-email-group" class="form-field">
+            <div id="login-cpf-group" class="form-field">
+              <label for="login-cpf">CPF</label>
+              <input id="login-cpf" type="text" inputmode="numeric" class="text-input" placeholder="000.000.000-00" maxlength="14" autocomplete="off">
+            </div>
+
+            <div id="login-email-group" class="form-field" hidden>
               <label for="login-email">E-mail</label>
               <input id="login-email" type="email" class="text-input" placeholder="seunome@email.com" autocomplete="email">
             </div>

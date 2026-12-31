@@ -234,7 +234,7 @@ window.CineFluxTvLogin = (function () {
     modal.querySelector('[data-fallback-manual]')?.addEventListener('click', () => {
       const cb = pendingTvOnSuccess;
       closeQrModal();
-      window.CineFluxAuth?.openModal('register', 'email', {
+      window.CineFluxAuth?.openModal('register', 'cpf', {
         reason: options.reason || 'manual',
         onSuccess: cb
       });
@@ -304,7 +304,7 @@ window.CineFluxTvLogin = (function () {
         modal.querySelectorAll('[data-phone-login-first]').forEach((btn) => {
           btn.addEventListener('click', () => {
             modal.hidden = true;
-            window.CineFluxAuth?.openModal(btn.dataset.phoneLoginFirst, 'email', {
+            window.CineFluxAuth?.openModal(btn.dataset.phoneLoginFirst, 'cpf', {
               reason: 'tv',
               onSuccess: () => openPhoneApproveDialog(token)
             });
