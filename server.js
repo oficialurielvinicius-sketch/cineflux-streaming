@@ -603,6 +603,137 @@ function createPresignedS3PutUrl(objectKey, expiresSec = 3600) {
   return `https://${ep.host}${canonicalUri}?${canonicalQueryString}&X-Amz-Signature=${signature}`;
 }
 
+// S3 / Backblaze B2 Multipart Upload Helpers (10 MB chunks — zero timeout, auto-retry, supports up to 10 GB!)
+async function initCloudMultipartUpload(objectKey, contentType = 'video/mp4') {
+  const https = require('https');
+  const emptySha = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+  const signed = buildS3SigV4Headers('POST', objectKey, {
+    'content-disposition': 'inline',
+    'content-type': contentType
+  }, emptySha, 'uploads=');
+
+  const xml = await new Promise((resolve, reject) => {
+    const req = https.request({
+      hostname: signed.ep.hostname,
+      port: signed.ep.port || 443,
+      path: signed.requestPath,
+      method: 'POST',
+      headers: signed.headers
+    }, (res) => {
+      let body = '';
+      res.on('data', (c) => { body += c.toString('utf8'); });
+      res.on('end', () => {
+        if (res.statusCode >= 200 && res.statusCode < 300) resolve(body);
+        else reject(new Error(`B2 Multipart Init falhou (${res.statusCode}): ${body.slice(0, 180)}`));
+      });
+    });
+    req.on('error', reject);
+    req.end();
+  });
+
+  const m = xml.match(/<UploadId>([\s\S]*?)<\/UploadId>/);
+  if (!m || !m[1]) throw new Error('Backblaze B2 não retornou UploadId.');
+  return decodeXmlEntities(m[1].trim());
+}
+
+async function uploadCloudMultipartChunk(objectKey, uploadId, partNumber, buf) {
+  const https = require('https');
+  const payloadHash = crypto.createHash('sha256').update(buf).digest('hex');
+  const qs = `partNumber=${encodeS3Segment(String(partNumber))}&uploadId=${encodeS3Segment(uploadId)}`;
+  const signed = buildS3SigV4Headers('PUT', objectKey, {}, payloadHash, qs);
+
+  return await new Promise((resolve, reject) => {
+    const req = https.request({
+      hostname: signed.ep.hostname,
+      port: signed.ep.port || 443,
+      path: signed.requestPath,
+      method: 'PUT',
+      headers: {
+        ...signed.headers,
+        'Content-Length': buf.length
+      }
+    }, (res) => {
+      let body = '';
+      res.on('data', (c) => { body += c.toString('utf8'); });
+      res.on('end', () => {
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          const rawEtag = String(res.headers.etag || '').trim();
+          const cleanEtag = rawEtag.replace(/^"+|"+$/g, '');
+          resolve(cleanEtag);
+        } else {
+          reject(new Error(`B2 UploadPart #${partNumber} falhou (${res.statusCode}): ${body.slice(0, 180)}`));
+        }
+      });
+    });
+    req.on('error', reject);
+    req.end(buf);
+  });
+}
+
+async function completeCloudMultipartUpload(objectKey, uploadId, parts) {
+  const https = require('https');
+  const sorted = [...parts].sort((a, b) => Number(a.partNumber) - Number(b.partNumber));
+  const xmlParts = sorted.map((p) => {
+    const cleanEtag = String(p.etag || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    return `<Part><PartNumber>${Number(p.partNumber)}</PartNumber><ETag>"${cleanEtag}"</ETag></Part>`;
+  }).join('');
+  const bodyXml = `<CompleteMultipartUpload>${xmlParts}</CompleteMultipartUpload>`;
+  const buf = Buffer.from(bodyXml, 'utf8');
+  const payloadHash = crypto.createHash('sha256').update(buf).digest('hex');
+  const qs = `uploadId=${encodeS3Segment(uploadId)}`;
+  const signed = buildS3SigV4Headers('POST', objectKey, {
+    'content-type': 'application/xml'
+  }, payloadHash, qs);
+
+  await new Promise((resolve, reject) => {
+    const req = https.request({
+      hostname: signed.ep.hostname,
+      port: signed.ep.port || 443,
+      path: signed.requestPath,
+      method: 'POST',
+      headers: {
+        ...signed.headers,
+        'Content-Length': buf.length
+      }
+    }, (res) => {
+      let body = '';
+      res.on('data', (c) => { body += c.toString('utf8'); });
+      res.on('end', () => {
+        if (res.statusCode >= 200 && res.statusCode < 300 && !body.includes('<Error>')) resolve();
+        else reject(new Error(`B2 CompleteMultipart falhou (${res.statusCode}): ${body.slice(0, 200)}`));
+      });
+    });
+    req.on('error', reject);
+    req.end(buf);
+  });
+
+  return S3_CONFIG.publicUrl
+    ? `${S3_CONFIG.publicUrl}/${objectKey}`
+    : `/api/cloud-video?key=${encodeURIComponent(objectKey)}`;
+}
+
+async function abortCloudMultipartUpload(objectKey, uploadId) {
+  if (!isCloudS3Enabled() || !objectKey || !uploadId) return;
+  const https = require('https');
+  const emptySha = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+  const qs = `uploadId=${encodeS3Segment(uploadId)}`;
+  const signed = buildS3SigV4Headers('DELETE', objectKey, {}, emptySha, qs);
+  await new Promise((resolve) => {
+    const req = https.request({
+      hostname: signed.ep.hostname,
+      port: signed.ep.port || 443,
+      path: signed.requestPath,
+      method: 'DELETE',
+      headers: signed.headers
+    }, (res) => {
+      res.resume();
+      res.on('end', resolve);
+    });
+    req.on('error', resolve);
+    req.end();
+  });
+}
+
 // Delete an object from private Backblaze B2 / S3 / R2 bucket when a movie is deleted
 async function deleteCloudS3Video(objectKey) {
   if (!isCloudS3Enabled() || !objectKey) return false;
@@ -2791,6 +2922,79 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // 5d0-mp. Reliable S3/Backblaze B2 Chunked Multipart Upload (10 MB chunks — zero timeout, auto-retry, up to 10 GB!)
+  if (pathname === '/api/cloud-multipart/init' && req.method === 'POST') {
+    if (!isCloudS3Enabled()) {
+      return sendJson(res, 503, { ok: false, error: 'Nuvem Backblaze B2 não configurada.' });
+    }
+    try {
+      const body = await readJsonBody(req, 32 * 1024);
+      const rawExt = String(body.ext || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 6) || 'mp4';
+      const allowedExt = ['mp4', 'm4v', 'webm', 'mov'].includes(rawExt) ? rawExt : 'mp4';
+      const contentType = allowedExt === 'webm' ? 'video/webm' : 'video/mp4';
+      const key = `vid-${crypto.randomBytes(8).toString('hex')}.${allowedExt}`;
+      const uploadId = await initCloudMultipartUpload(key, contentType);
+      return sendJson(res, 200, { ok: true, key, uploadId, chunkSize: 10 * 1024 * 1024 });
+    } catch (err) {
+      return sendJson(res, 502, { ok: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/cloud-multipart/part' && req.method === 'POST') {
+    if (!isCloudS3Enabled()) {
+      return sendJson(res, 503, { ok: false, error: 'Nuvem Backblaze B2 não configurada.' });
+    }
+    try {
+      const key = String(parsedUrl.searchParams.get('key') || '').trim();
+      const uploadId = String(parsedUrl.searchParams.get('uploadId') || '').trim();
+      const partNumber = parseInt(parsedUrl.searchParams.get('partNumber') || '0', 10);
+      if (!/^vid-[a-f0-9]+\.(mp4|m4v|webm|mov)$/.test(key) || !uploadId || partNumber < 1 || partNumber > 10000) {
+        return sendJson(res, 400, { ok: false, error: 'Parâmetros de parte inválidos.' });
+      }
+      const chunkBuf = await readRawBufferBody(req, 25 * 1024 * 1024);
+      if (!chunkBuf.length) {
+        return sendJson(res, 400, { ok: false, error: 'Parte de vídeo vazia.' });
+      }
+      const etag = await uploadCloudMultipartChunk(key, uploadId, partNumber, chunkBuf);
+      return sendJson(res, 200, { ok: true, partNumber, etag, bytes: chunkBuf.length });
+    } catch (err) {
+      return sendJson(res, 502, { ok: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/cloud-multipart/complete' && req.method === 'POST') {
+    if (!isCloudS3Enabled()) {
+      return sendJson(res, 503, { ok: false, error: 'Nuvem Backblaze B2 não configurada.' });
+    }
+    try {
+      const body = await readJsonBody(req, 256 * 1024);
+      const key = String(body.key || '').trim();
+      const uploadId = String(body.uploadId || '').trim();
+      const parts = Array.isArray(body.parts) ? body.parts : [];
+      if (!/^vid-[a-f0-9]+\.(mp4|m4v|webm|mov)$/.test(key) || !uploadId || !parts.length) {
+        return sendJson(res, 400, { ok: false, error: 'Dados incompletos para finalizar upload.' });
+      }
+      const mediaUrl = await completeCloudMultipartUpload(key, uploadId, parts);
+      return sendJson(res, 200, { ok: true, key, mediaUrl });
+    } catch (err) {
+      return sendJson(res, 502, { ok: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/cloud-multipart/abort' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req, 16 * 1024);
+      const key = String(body.key || '').trim();
+      const uploadId = String(body.uploadId || '').trim();
+      if (/^vid-[a-f0-9]+\.(mp4|m4v|webm|mov)$/.test(key) && uploadId) {
+        await abortCloudMultipartUpload(key, uploadId);
+      }
+      return sendJson(res, 200, { ok: true });
+    } catch {
+      return sendJson(res, 200, { ok: false });
+    }
+  }
+
   // 5d0. Direct Browser -> Backblaze B2 / S3 Presigned PUT Upload URL (up to 5 GB, zero Render disk/timeout!)
   if (pathname === '/api/cloud-presign' && req.method === 'POST') {
     if (!isCloudS3Enabled()) {
@@ -3315,6 +3519,11 @@ const server = http.createServer(async (req, res) => {
     fs.createReadStream(filePath).pipe(res);
   });
 });
+
+// Disable Node 18/20/22 default 5-minute requestTimeout so large video uploads NEVER snap mid-transfer!
+server.requestTimeout = 0;
+server.timeout = 0;
+server.keepAliveTimeout = 65000;
 
 (async function startCineFluxServer() {
   await loadDbFromCloudB2();

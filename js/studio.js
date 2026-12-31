@@ -170,6 +170,7 @@ window.CineFluxStudio = (function () {
     userEditedSynopsis: false,
     isUploading: false,
     activeUploadXhr: null,
+    activeMultipart: null,
     activePollTimer: null,
     uploadDoneWhileHidden: false,
     uploadFileName: '',
@@ -1247,6 +1248,18 @@ window.CineFluxStudio = (function () {
   }
 
   function cancelActiveUpload() {
+    if (state.activeMultipart) {
+      const mp = state.activeMultipart;
+      mp.cancelled = true;
+      state.activeMultipart = null;
+      if (mp.key && mp.uploadId) {
+        fetch('/api/cloud-multipart/abort', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ key: mp.key, uploadId: mp.uploadId })
+        }).catch(() => {});
+      }
+    }
     if (state.activeUploadXhr) {
       try { state.activeUploadXhr.abort(); } catch {}
     }
@@ -1596,10 +1609,10 @@ window.CineFluxStudio = (function () {
 
       const preset = (dom.mp4Preset && dom.mp4Preset.value) || 'direct';
       const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
-      const maxDirectBytes = 5000 * 1024 * 1024; // 5 GB
+      const maxDirectBytes = 10000 * 1024 * 1024; // 10 GB via Multipart!
 
       if (file.size > maxDirectBytes) {
-        dom.videoFileHint.innerHTML = `⚠ Arquivo muito grande (${fmtMB(file.size)} — limite 5 GB por vídeo). Passe antes no <strong>CONVERTER-PARA-MP4-LEVE.bat</strong> no PC para ficar em ~1 a 2 GB Full HD 1080p!`;
+        dom.videoFileHint.innerHTML = `⚠ Arquivo muito grande (${fmtMB(file.size)} — limite 10 GB por vídeo). Passe antes no <strong>CONVERTER-PARA-MP4-LEVE.bat</strong> no PC para ficar em ~1 a 2 GB Full HD 1080p!`;
         dom.videoFile.value = '';
         return;
       }
@@ -1670,8 +1683,9 @@ window.CineFluxStudio = (function () {
         xhr.onerror = () => {
           hideCancelBtn();
           setUploadState(false);
+          if (dom.videoFile) dom.videoFile.value = '';
           if (dom.transcodeBox) dom.transcodeBox.hidden = true;
-          dom.videoFileHint.textContent = `⚠ Falha de conexão durante o envio (${file.name}). Tente novamente ou suba direto na Backblaze B2 e clique em "☁️ Escolher Vídeo na Nuvem".`;
+          dom.videoFileHint.textContent = `⚠ Falha de conexão durante o envio (${file.name}). Tente novamente!`;
         };
 
         xhr.onload = () => {
@@ -1680,13 +1694,15 @@ window.CineFluxStudio = (function () {
           if (xhr.status !== 200 || !res || !res.ok || !res.jobId) {
             hideCancelBtn();
             setUploadState(false);
+            if (dom.videoFile) dom.videoFile.value = '';
             if (dom.transcodeBox) dom.transcodeBox.hidden = true;
-            dom.videoFileHint.textContent = `⚠ ${(res && res.error) || 'Erro ao enviar vídeo.'}`;
+            dom.videoFileHint.textContent = `⚠ ${(res && res.error) || `Erro ao enviar vídeo (HTTP ${xhr.status}).`}`;
             return;
           }
 
           if (res.directMediaUrl) {
             hideCancelBtn();
+            if (dom.videoFile) dom.videoFile.value = '';
             dom.videoUrl.value = res.directMediaUrl;
             const doneLbl = '✅ Vídeo salvo na Nuvem Permanente (100% Apenas Play)!';
             if (dom.transcodePct) dom.transcodePct.textContent = '100%';
@@ -1760,68 +1776,142 @@ window.CineFluxStudio = (function () {
         xhr.send(file);
       };
 
-      // FAST PATH: Direct Browser -> Backblaze B2 Presigned PUT (up to 5 GB, maximum internet speed, ZERO Render timeout!)
-      if (preset === 'direct') {
+      // ULTRA-RELIABLE PATH: 10 MB S3/Backblaze B2 Multipart Chunks with automatic 4x retry per chunk!
+      // Eliminates ALL 5-minute timeouts, proxy drops, CORS 403s, and Wi-Fi blips for movies up to 10 GB!
+      if (preset === 'direct' && file.size > 10 * 1024 * 1024) {
+        const uploadSinglePart = (key, uploadId, partNumber, blob, onPartProgress) => new Promise((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          state.activeUploadXhr = xhr;
+          xhr.open('POST', `/api/cloud-multipart/part?key=${encodeURIComponent(key)}&uploadId=${encodeURIComponent(uploadId)}&partNumber=${partNumber}`);
+          xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+          xhr.timeout = 180000; // 3 min per 10 MB part
+          xhr.upload.onprogress = (ev) => {
+            if (ev.lengthComputable && typeof onPartProgress === 'function') onPartProgress(ev.loaded);
+          };
+          xhr.onabort = () => reject(new Error('ABORTED'));
+          xhr.onerror = () => reject(new Error('Falha de rede ao enviar parte'));
+          xhr.ontimeout = () => reject(new Error('Tempo esgotado na parte'));
+          xhr.onload = () => {
+            let j = null;
+            try { j = JSON.parse(xhr.responseText); } catch {}
+            if (xhr.status === 200 && j && j.ok && j.etag) resolve(j);
+            else reject(new Error((j && j.error) || `HTTP ${xhr.status}`));
+          };
+          xhr.send(blob);
+        });
+
+        let mpCtx = null;
         try {
-          const preRes = await fetch('/api/cloud-presign', {
+          const initRes = await fetch('/api/cloud-multipart/init', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ext, size: file.size })
+            body: JSON.stringify({ ext })
           });
-          const pre = await preRes.json();
-          if (preRes.ok && pre && pre.ok && pre.uploadUrl) {
-            const startedAt = Date.now();
-            const xhr = new XMLHttpRequest();
-            state.activeUploadXhr = xhr;
-            xhr.open('PUT', pre.uploadUrl);
-            xhr.setRequestHeader('Content-Type', ext === 'webm' ? 'video/webm' : 'video/mp4');
-
-            xhr.upload.onprogress = (ev) => {
-              if (!ev.lengthComputable) return;
-              const pct = Math.round((ev.loaded / ev.total) * 100);
-              const elapsedSec = Math.max(0.5, (Date.now() - startedAt) / 1000);
-              const bps = ev.loaded / elapsedSec;
-              const eta = bps > 0 ? fmtEta((ev.total - ev.loaded) / bps) : '';
-              const speedMBs = (bps / (1024 * 1024)).toFixed(1);
-              const progressLbl = `☁️ Enviando direto p/ Nuvem B2: ${fmtMB(ev.loaded)} / ${fmtMB(ev.total)} (${speedMBs} MB/s${eta ? ` · falta ${eta}` : ''})`;
-              if (dom.transcodePct) dom.transcodePct.textContent = `${pct}%`;
-              if (dom.transcodeFill) dom.transcodeFill.style.width = `${pct}%`;
-              if (dom.transcodeLabel) dom.transcodeLabel.textContent = progressLbl;
-              setUploadState(true, { pct, label: progressLbl });
-            };
-
-            xhr.onabort = () => {
-              hideCancelBtn();
-              setUploadState(false);
-            };
-
-            xhr.onerror = () => {
-              if (!state.isUploading) return;
-              // Automatic fallback via zero-disk Render pass-through if CORS blocked direct PUT
-              uploadViaServerFallback();
-            };
-
-            xhr.onload = () => {
-              if (xhr.status >= 200 && xhr.status < 300) {
-                hideCancelBtn();
-                dom.videoUrl.value = pre.playUrl;
-                if (dom.transcodePct) dom.transcodePct.textContent = '100%';
-                if (dom.transcodeFill) dom.transcodeFill.style.width = '100%';
-                if (dom.transcodeLabel) dom.transcodeLabel.textContent = '✅ Salvo direto na Nuvem Permanente Backblaze B2 (100% Apenas Play)!';
-                dom.videoFileHint.innerHTML = `✅ Enviado direto para <strong>${pre.bucket}</strong> (${fmtMB(file.size)}) · 100% Apenas Play (Download bloqueado)!`;
-                setUploadState(false, { pct: 100, label: `✅ ${file.name} pronto para publicar!`, done: true });
-                refreshVideoServerInfo();
-                window.CineFluxToast?.('☁️ Vídeo salvo na sua Nuvem Backblaze B2 (100% Apenas Play)!');
-              } else {
-                uploadViaServerFallback();
-              }
-            };
-
-            xhr.send(file);
-            return;
+          const initData = await initRes.json().catch(() => null);
+          if (!initRes.ok || !initData || !initData.ok || !initData.uploadId) {
+            throw new Error((initData && initData.error) || `Falha ao iniciar upload na nuvem (HTTP ${initRes.status}).`);
           }
-        } catch {
-          // Fall through cleanly to zero-disk server pass-through
+
+          const { key, uploadId } = initData;
+          const chunkSize = initData.chunkSize || (10 * 1024 * 1024);
+          const totalParts = Math.ceil(file.size / chunkSize);
+          mpCtx = { key, uploadId, cancelled: false };
+          state.activeMultipart = mpCtx;
+
+          const parts = [];
+          const startedAt = Date.now();
+          let uploadedBaseBytes = 0;
+
+          for (let partNum = 1; partNum <= totalParts; partNum++) {
+            if (mpCtx.cancelled) return;
+            const start = (partNum - 1) * chunkSize;
+            const end = Math.min(file.size, start + chunkSize);
+            const blob = file.slice(start, end);
+
+            let partRes = null;
+            let lastErr = null;
+            for (let attempt = 1; attempt <= 4; attempt++) {
+              if (mpCtx.cancelled) return;
+              try {
+                partRes = await uploadSinglePart(key, uploadId, partNum, blob, (loadedInPart) => {
+                  const totalLoaded = Math.min(file.size, uploadedBaseBytes + loadedInPart);
+                  const pct = Math.min(99, Math.round((totalLoaded / file.size) * 100));
+                  const elapsedSec = Math.max(0.5, (Date.now() - startedAt) / 1000);
+                  const bps = totalLoaded / elapsedSec;
+                  const eta = bps > 0 ? fmtEta((file.size - totalLoaded) / bps) : '';
+                  const speedMBs = (bps / (1024 * 1024)).toFixed(1);
+                  const progressLbl = `☁️ Parte ${partNum}/${totalParts} · ${fmtMB(totalLoaded)} / ${fmtMB(file.size)} (${speedMBs} MB/s${eta ? ` · falta ${eta}` : ''})`;
+                  if (dom.transcodePct) dom.transcodePct.textContent = `${pct}%`;
+                  if (dom.transcodeFill) dom.transcodeFill.style.width = `${pct}%`;
+                  if (dom.transcodeLabel) dom.transcodeLabel.textContent = progressLbl;
+                  setUploadState(true, { pct, label: progressLbl });
+                });
+                break;
+              } catch (err) {
+                if (err.message === 'ABORTED' || mpCtx.cancelled) return;
+                lastErr = err;
+                if (attempt < 4) {
+                  const retryLbl = `🔄 Reconectando parte ${partNum}/${totalParts} (tentativa ${attempt + 1}/4)...`;
+                  if (dom.transcodeLabel) dom.transcodeLabel.textContent = retryLbl;
+                  setUploadState(true, { label: retryLbl });
+                  await new Promise((r) => setTimeout(r, attempt * 1800));
+                }
+              }
+            }
+
+            if (!partRes) {
+              throw lastErr || new Error(`Falha na parte ${partNum}/${totalParts}.`);
+            }
+            parts.push({ partNumber: partNum, etag: partRes.etag });
+            uploadedBaseBytes += blob.size;
+          }
+
+          if (mpCtx.cancelled) return;
+          const finLbl = '☁️ Finalizando arquivo na Nuvem Permanente...';
+          if (dom.transcodeLabel) dom.transcodeLabel.textContent = finLbl;
+          if (dom.transcodePct) dom.transcodePct.textContent = '99%';
+          if (dom.transcodeFill) dom.transcodeFill.style.width = '99%';
+          setUploadState(true, { pct: 99, label: finLbl });
+
+          const compRes = await fetch('/api/cloud-multipart/complete', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ key, uploadId, parts })
+          });
+          const compData = await compRes.json().catch(() => null);
+          if (!compRes.ok || !compData || !compData.ok || !compData.mediaUrl) {
+            throw new Error((compData && compData.error) || 'Erro ao concluir gravação na nuvem.');
+          }
+
+          state.activeMultipart = null;
+          hideCancelBtn();
+          if (dom.videoFile) dom.videoFile.value = '';
+          dom.videoUrl.value = compData.mediaUrl;
+          if (dom.transcodePct) dom.transcodePct.textContent = '100%';
+          if (dom.transcodeFill) dom.transcodeFill.style.width = '100%';
+          if (dom.transcodeLabel) dom.transcodeLabel.textContent = '✅ Salvo na Nuvem Permanente (100% Apenas Play)!';
+          dom.videoFileHint.innerHTML = `✅ Enviado em partes para <strong>Nuvem Privada</strong> (${fmtMB(file.size)}) · 100% Apenas Play (Download bloqueado)!`;
+          setUploadState(false, { pct: 100, label: `✅ ${file.name} pronto para publicar!`, done: true });
+          refreshVideoServerInfo();
+          window.CineFluxToast?.('☁️ Vídeo salvo na Nuvem Permanente (100% Apenas Play)!');
+          return;
+        } catch (err) {
+          if (mpCtx && !mpCtx.cancelled && mpCtx.key && mpCtx.uploadId) {
+            fetch('/api/cloud-multipart/abort', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ key: mpCtx.key, uploadId: mpCtx.uploadId })
+            }).catch(() => {});
+          }
+          state.activeMultipart = null;
+          if (mpCtx && mpCtx.cancelled) return;
+          hideCancelBtn();
+          setUploadState(false);
+          if (dom.videoFile) dom.videoFile.value = '';
+          if (dom.transcodeBox) dom.transcodeBox.hidden = true;
+          dom.videoFileHint.textContent = `⚠ Erro ao enviar vídeo (${file.name}): ${err.message || 'Falha de conexão'}. Tente novamente!`;
+          window.CineFluxToast?.(`⚠ Erro no envio: ${err.message || 'verifique sua conexão'}`);
+          return;
         }
       }
 
