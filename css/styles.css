@@ -4241,6 +4241,89 @@ body.is-smart-tv .player-subtitle-box.sub-lg { font-size: 20px; }
   }
 }
 
+.studio-cancel-upload-btn {
+  margin-top: 8px;
+  font-size: 0.74rem;
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.38);
+}
+
+.studio-floating-upload {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 260;
+  width: min(340px, calc(100vw - 32px));
+  padding: 13px 15px;
+  border-radius: 14px;
+  background: rgba(12, 14, 24, 0.96);
+  border: 1px solid rgba(167, 139, 250, 0.55);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.72), 0 0 24px rgba(124, 58, 237, 0.25);
+  backdrop-filter: blur(16px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.studio-floating-upload[hidden] {
+  display: none !important;
+}
+.studio-floating-upload.is-done {
+  border-color: rgba(34, 197, 94, 0.65);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.72), 0 0 24px rgba(34, 197, 94, 0.25);
+}
+.sfu-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.sfu-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #f8fafc;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sfu-pct {
+  font-family: var(--font-display);
+  font-size: 0.85rem;
+  color: #c4b5fd;
+  flex-shrink: 0;
+}
+.studio-floating-upload.is-done .sfu-pct {
+  color: #86efac;
+}
+.sfu-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.sfu-fill {
+  width: 0%;
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #7c3aed, #e50914);
+  transition: width 220ms linear;
+}
+.studio-floating-upload.is-done .sfu-fill {
+  background: linear-gradient(90deg, #16a34a, #22c55e);
+}
+.sfu-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+@media (max-width: 760px) {
+  .studio-floating-upload {
+    bottom: 80px;
+    right: 12px;
+    left: 12px;
+    width: auto;
+  }
+}
+
 /* ==========================================================================
    #1 SHORTS VERTICAL 9:16 FEED, #3 COMMENTS, #4 RANKINGS, #5 PIN, #6-9 UI
    ========================================================================== */

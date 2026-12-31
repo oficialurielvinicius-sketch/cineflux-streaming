@@ -168,6 +168,13 @@ window.CineFluxStudio = (function () {
     imdbSearchSeq: 0,
     imdbResults: [],
     userEditedSynopsis: false,
+    isUploading: false,
+    activeUploadXhr: null,
+    activePollTimer: null,
+    uploadDoneWhileHidden: false,
+    uploadFileName: '',
+    uploadPct: 0,
+    uploadStatusLabel: '',
     getCurrentOwner: null,
     onCatalogChange: null,
     onTitleDeleted: null
@@ -1172,6 +1179,88 @@ window.CineFluxStudio = (function () {
     } catch {}
   }
 
+  function ensureFloatingUploadDock() {
+    let dock = document.getElementById('studio-floating-upload');
+    if (dock) return dock;
+    dock = document.createElement('div');
+    dock.id = 'studio-floating-upload';
+    dock.className = 'studio-floating-upload';
+    dock.hidden = true;
+    dock.innerHTML = `
+      <div class="sfu-top">
+        <span id="sfu-label" class="sfu-label">☁️ Enviando vídeo...</span>
+        <strong id="sfu-pct" class="sfu-pct">0%</strong>
+      </div>
+      <div class="sfu-track"><div id="sfu-fill" class="sfu-fill"></div></div>
+      <div class="sfu-actions">
+        <button id="sfu-open-btn" type="button" class="btn btn-primary btn-sm">🎬 Abrir Estúdio</button>
+      </div>
+    `;
+    document.body.appendChild(dock);
+    dock.querySelector('#sfu-open-btn')?.addEventListener('click', () => {
+      dock.hidden = true;
+      state.uploadDoneWhileHidden = false;
+      openModal('create');
+    });
+    return dock;
+  }
+
+  function updateFloatingUploadDock() {
+    const dock = ensureFloatingUploadDock();
+    const isModalClosed = !dom.modal || dom.modal.hidden;
+    const shouldShow = isModalClosed && (state.isUploading || state.uploadDoneWhileHidden);
+    dock.hidden = !shouldShow;
+    if (!shouldShow) return;
+    dock.classList.toggle('is-done', !state.isUploading && state.uploadDoneWhileHidden);
+    const lbl = dock.querySelector('#sfu-label');
+    const pct = dock.querySelector('#sfu-pct');
+    const fill = dock.querySelector('#sfu-fill');
+    const btn = dock.querySelector('#sfu-open-btn');
+    if (lbl) lbl.textContent = state.uploadStatusLabel || `☁️ Enviando ${state.uploadFileName}...`;
+    if (pct) pct.textContent = `${state.uploadPct}%`;
+    if (fill) fill.style.width = `${state.uploadPct}%`;
+    if (btn) btn.textContent = state.isUploading ? '🎬 Voltar ao Estúdio' : '✅ Finalizar e Publicar';
+  }
+
+  function setUploadState(active, { pct, label, fileName, done } = {}) {
+    state.isUploading = Boolean(active);
+    if (typeof fileName === 'string') state.uploadFileName = fileName;
+    if (typeof pct === 'number') state.uploadPct = Math.max(0, Math.min(100, Math.round(pct)));
+    if (typeof label === 'string') state.uploadStatusLabel = label;
+
+    if (dom.btnSubmit) dom.btnSubmit.disabled = state.isUploading;
+
+    if (done) {
+      state.isUploading = false;
+      state.activeUploadXhr = null;
+      if (state.activePollTimer) { clearInterval(state.activePollTimer); state.activePollTimer = null; }
+      state.uploadPct = 100;
+      const isModalClosed = !dom.modal || dom.modal.hidden;
+      state.uploadDoneWhileHidden = isModalClosed;
+    } else if (!active) {
+      state.activeUploadXhr = null;
+      if (state.activePollTimer) { clearInterval(state.activePollTimer); state.activePollTimer = null; }
+      state.uploadDoneWhileHidden = false;
+    }
+
+    updateFloatingUploadDock();
+  }
+
+  function cancelActiveUpload() {
+    if (state.activeUploadXhr) {
+      try { state.activeUploadXhr.abort(); } catch {}
+    }
+    if (state.activePollTimer) {
+      clearInterval(state.activePollTimer);
+      state.activePollTimer = null;
+    }
+    setUploadState(false, { pct: 0, label: '' });
+    if (dom.transcodeBox) dom.transcodeBox.hidden = true;
+    if (dom.videoFile) dom.videoFile.value = '';
+    if (dom.videoFileHint) dom.videoFileHint.textContent = 'Envio cancelado. Você pode escolher outro vídeo quando quiser.';
+    window.CineFluxToast?.('Envio de vídeo cancelado.');
+  }
+
   function openModal(tab = 'create') {
     if (!dom.modal) cacheDom();
     renderChips();
@@ -1180,15 +1269,25 @@ window.CineFluxStudio = (function () {
     refreshVideoServerInfo();
     setTab(tab);
     dom.modal.hidden = false;
+    state.uploadDoneWhileHidden = false;
+    updateFloatingUploadDock();
     document.body.classList.add('no-scroll');
   }
 
-  function closeModal() {
+  function closeModal(force = false) {
     if (!dom.modal) return;
-    dom.modal.hidden = true;
+    if (state.isUploading && !force) {
+      // Minimize Studio WITHOUT stopping the active video upload!
+      dom.modal.hidden = true;
+      updateFloatingUploadDock();
+      window.CineFluxToast?.(`☁️ Envio continua em segundo plano (${state.uploadPct}%)! Clique na barra no canto inferior direito para voltar.`);
+    } else {
+      dom.modal.hidden = true;
+      updateFloatingUploadDock();
+    }
     const goBackAdmin = state.returnToAdminAfterClose;
     state.returnToAdminAfterClose = false;
-    if (goBackAdmin && window.CineFluxAdmin && window.CineFluxAdmin.isAdminUnlocked()) {
+    if (goBackAdmin && !state.isUploading && window.CineFluxAdmin && window.CineFluxAdmin.isAdminUnlocked()) {
       window.CineFluxAdmin.openDashboard();
       return;
     }
@@ -1203,8 +1302,26 @@ window.CineFluxStudio = (function () {
   }
 
   function bindEvents() {
-    dom.btnClose.addEventListener('click', closeModal);
-    dom.modal.addEventListener('click', (e) => { if (e.target === dom.modal) closeModal(); });
+    dom.btnClose.addEventListener('click', () => closeModal(false));
+    // NEVER close Studio when clicking outside on the dark backdrop (prevents accidental upload/form loss!)
+    dom.modal.addEventListener('click', (e) => {
+      if (e.target === dom.modal) {
+        if (state.isUploading) {
+          window.CineFluxToast?.(`⏳ Envio em andamento (${state.uploadPct}%) — use o "✕" para minimizar em segundo plano sem perder o upload.`);
+        } else {
+          window.CineFluxToast?.('💡 Use o botão "✕" no topo para fechar o Estúdio (proteção contra clique acidental).');
+        }
+      }
+    });
+
+    // Warn before closing/reloading browser tab while a video is actively uploading!
+    window.addEventListener('beforeunload', (e) => {
+      if (state.isUploading) {
+        e.preventDefault();
+        e.returnValue = 'Há um filme sendo enviado para a nuvem. Sair agora vai cancelar o envio.';
+        return e.returnValue;
+      }
+    });
 
     dom.tabs.forEach((b) => b.addEventListener('click', () => setTab(b.dataset.studioTab)));
     dom.typeBtns.forEach((b) => b.addEventListener('click', () => setMediaType(b.dataset.mediaType)));
@@ -1496,16 +1613,38 @@ window.CineFluxStudio = (function () {
       state.localVideoBlobUrl = '';
       state.localVideoFileName = file.name;
       dom.videoFileHint.textContent = '';
-      if (dom.transcodeBox) dom.transcodeBox.hidden = false;
-      if (dom.transcodeLabel) dom.transcodeLabel.textContent = `☁️ Preparando envio de ${file.name} (${fmtMB(file.size)})...`;
+      if (dom.transcodeBox) {
+        dom.transcodeBox.hidden = false;
+        if (!dom.transcodeBox.querySelector('#btn-cancel-active-upload')) {
+          const cancelBtn = document.createElement('button');
+          cancelBtn.id = 'btn-cancel-active-upload';
+          cancelBtn.type = 'button';
+          cancelBtn.className = 'btn btn-ghost-sm studio-cancel-upload-btn';
+          cancelBtn.textContent = '✕ Cancelar envio';
+          cancelBtn.addEventListener('click', cancelActiveUpload);
+          dom.transcodeBox.appendChild(cancelBtn);
+        }
+        const cb = dom.transcodeBox.querySelector('#btn-cancel-active-upload');
+        if (cb) cb.hidden = false;
+      }
+      const initLabel = `☁️ Preparando envio de ${file.name} (${fmtMB(file.size)})...`;
+      if (dom.transcodeLabel) dom.transcodeLabel.textContent = initLabel;
       if (dom.transcodePct) dom.transcodePct.textContent = '0%';
       if (dom.transcodeFill) dom.transcodeFill.style.width = '0%';
-      if (dom.btnSubmit) dom.btnSubmit.disabled = true;
+      setUploadState(true, { pct: 0, label: initLabel, fileName: file.name });
+
+      const hideCancelBtn = () => {
+        const cb = dom.transcodeBox?.querySelector('#btn-cancel-active-upload');
+        if (cb) cb.hidden = true;
+      };
 
       const uploadViaServerFallback = () => {
         const startedAt = Date.now();
-        if (dom.transcodeLabel) dom.transcodeLabel.textContent = `⬆ Enviando ${file.name} (${fmtMB(file.size)}) para a Nuvem...`;
+        const startLbl = `⬆ Enviando ${file.name} (${fmtMB(file.size)}) para a Nuvem...`;
+        if (dom.transcodeLabel) dom.transcodeLabel.textContent = startLbl;
+        setUploadState(true, { pct: 0, label: startLbl, fileName: file.name });
         const xhr = new XMLHttpRequest();
+        state.activeUploadXhr = xhr;
         xhr.open('POST', `/api/upload-video?preset=${encodeURIComponent(preset)}&ext=${encodeURIComponent(ext)}`);
         xhr.setRequestHeader('Content-Type', 'application/octet-stream');
 
@@ -1516,15 +1655,21 @@ window.CineFluxStudio = (function () {
           const bps = ev.loaded / elapsedSec;
           const eta = bps > 0 ? fmtEta((ev.total - ev.loaded) / bps) : '';
           const speedMBs = (bps / (1024 * 1024)).toFixed(1);
+          const progressLbl = `⬆ Enviando ${fmtMB(ev.loaded)} / ${fmtMB(ev.total)} (${speedMBs} MB/s${eta ? ` · falta ${eta}` : ''})`;
           if (dom.transcodePct) dom.transcodePct.textContent = `${pct}%`;
           if (dom.transcodeFill) dom.transcodeFill.style.width = `${pct}%`;
-          if (dom.transcodeLabel) {
-            dom.transcodeLabel.textContent = `⬆ Enviando ${fmtMB(ev.loaded)} / ${fmtMB(ev.total)} (${speedMBs} MB/s${eta ? ` · falta ${eta}` : ''})`;
-          }
+          if (dom.transcodeLabel) dom.transcodeLabel.textContent = progressLbl;
+          setUploadState(true, { pct, label: progressLbl });
+        };
+
+        xhr.onabort = () => {
+          hideCancelBtn();
+          setUploadState(false);
         };
 
         xhr.onerror = () => {
-          if (dom.btnSubmit) dom.btnSubmit.disabled = false;
+          hideCancelBtn();
+          setUploadState(false);
           if (dom.transcodeBox) dom.transcodeBox.hidden = true;
           dom.videoFileHint.textContent = `⚠ Falha de conexão durante o envio (${file.name}). Tente novamente ou suba direto na Backblaze B2 e clique em "☁️ Escolher Vídeo na Nuvem".`;
         };
@@ -1533,33 +1678,36 @@ window.CineFluxStudio = (function () {
           let res = null;
           try { res = JSON.parse(xhr.responseText); } catch {}
           if (xhr.status !== 200 || !res || !res.ok || !res.jobId) {
-            if (dom.btnSubmit) dom.btnSubmit.disabled = false;
+            hideCancelBtn();
+            setUploadState(false);
             if (dom.transcodeBox) dom.transcodeBox.hidden = true;
             dom.videoFileHint.textContent = `⚠ ${(res && res.error) || 'Erro ao enviar vídeo.'}`;
             return;
           }
 
           if (res.directMediaUrl) {
-            if (dom.btnSubmit) dom.btnSubmit.disabled = false;
+            hideCancelBtn();
             dom.videoUrl.value = res.directMediaUrl;
+            const doneLbl = '✅ Vídeo salvo na Nuvem Permanente (100% Apenas Play)!';
             if (dom.transcodePct) dom.transcodePct.textContent = '100%';
             if (dom.transcodeFill) dom.transcodeFill.style.width = '100%';
-            if (dom.transcodeLabel) dom.transcodeLabel.textContent = '✅ Vídeo salvo na Nuvem Permanente (100% Apenas Play)!';
+            if (dom.transcodeLabel) dom.transcodeLabel.textContent = doneLbl;
             dom.videoFileHint.innerHTML = `✅ Salvo na <strong>Nuvem Privada Backblaze B2</strong> (${fmtMB(file.size)}) · 100% Apenas Play (Download bloqueado)!`;
+            setUploadState(false, { pct: 100, label: `✅ ${file.name} pronto para publicar!`, done: true });
             refreshVideoServerInfo();
             window.CineFluxToast?.('☁️ Vídeo salvo na sua Nuvem Backblaze B2 (100% Apenas Play)!');
             return;
           }
 
-          if (dom.transcodeLabel) {
-            dom.transcodeLabel.textContent = preset === 'direct'
-              ? '☁️ Salvando na Nuvem Privada Backblaze B2...'
-              : res.ffmpegAvailable
-                ? `⚙️ Convertendo para MP4 leve (${preset} H.264 · sem metadados) e salvando na Nuvem...`
-                : '⏳ Salvando vídeo no servidor...';
-          }
+          const convLbl = preset === 'direct'
+            ? '☁️ Salvando na Nuvem Privada Backblaze B2...'
+            : res.ffmpegAvailable
+              ? `⚙️ Convertendo para MP4 leve (${preset} H.264 · sem metadados) e salvando na Nuvem...`
+              : '⏳ Salvando vídeo no servidor...';
+          if (dom.transcodeLabel) dom.transcodeLabel.textContent = convLbl;
           if (dom.transcodePct) dom.transcodePct.textContent = '5%';
           if (dom.transcodeFill) dom.transcodeFill.style.width = '5%';
+          setUploadState(true, { pct: 5, label: convLbl });
 
           const poll = setInterval(async () => {
             try {
@@ -1569,10 +1717,12 @@ window.CineFluxStudio = (function () {
               const job = sj.job;
               if (dom.transcodePct) dom.transcodePct.textContent = `${job.progress}%`;
               if (dom.transcodeFill) dom.transcodeFill.style.width = `${job.progress}%`;
+              setUploadState(true, { pct: job.progress, label: convLbl });
 
               if (job.status === 'done') {
                 clearInterval(poll);
-                if (dom.btnSubmit) dom.btnSubmit.disabled = false;
+                state.activePollTimer = null;
+                hideCancelBtn();
                 dom.videoUrl.value = job.mediaUrl;
                 const savedText = job.savedPercent > 0
                   ? ` (-${job.savedPercent}% mais leve!)`
@@ -1584,21 +1734,27 @@ window.CineFluxStudio = (function () {
                     ? `✅ MP4 leve pronto: <strong>${fmtMB(job.originalSize)} → ${fmtMB(job.finalSize)}${savedText}</strong> · Link preenchido!`
                     : `✅ Vídeo salvo (${fmtMB(job.finalSize)}) · Link preenchido!`;
                 if (dom.transcodeLabel) dom.transcodeLabel.textContent = isCloudPrivate ? '✅ Vídeo salvo na Nuvem Permanente (100% Apenas Play)!' : '✅ Conversão para MP4 concluída!';
+                setUploadState(false, { pct: 100, label: `✅ ${file.name} pronto para publicar!`, done: true });
                 refreshVideoServerInfo();
                 window.CineFluxToast?.(isCloudPrivate ? '☁️ Vídeo salvo na sua Nuvem Backblaze B2 (100% Apenas Play)!' : '🎬 Vídeo convertido para MP4 leve e salvo no servidor!');
               } else if (job.status === 'error') {
                 clearInterval(poll);
-                if (dom.btnSubmit) dom.btnSubmit.disabled = false;
+                state.activePollTimer = null;
+                hideCancelBtn();
+                setUploadState(false);
                 if (dom.transcodeBox) dom.transcodeBox.hidden = true;
                 dom.videoFileHint.textContent = `⚠ ${job.error || 'Falha na conversão para MP4.'}`;
               }
             } catch {
               clearInterval(poll);
-              if (dom.btnSubmit) dom.btnSubmit.disabled = false;
+              state.activePollTimer = null;
+              hideCancelBtn();
+              setUploadState(false);
               if (dom.transcodeBox) dom.transcodeBox.hidden = true;
               dom.videoFileHint.textContent = '⚠ Conexão perdida durante a conversão.';
             }
           }, 900);
+          state.activePollTimer = poll;
         };
 
         xhr.send(file);
@@ -1616,6 +1772,7 @@ window.CineFluxStudio = (function () {
           if (preRes.ok && pre && pre.ok && pre.uploadUrl) {
             const startedAt = Date.now();
             const xhr = new XMLHttpRequest();
+            state.activeUploadXhr = xhr;
             xhr.open('PUT', pre.uploadUrl);
             xhr.setRequestHeader('Content-Type', ext === 'webm' ? 'video/webm' : 'video/mp4');
 
@@ -1626,26 +1783,33 @@ window.CineFluxStudio = (function () {
               const bps = ev.loaded / elapsedSec;
               const eta = bps > 0 ? fmtEta((ev.total - ev.loaded) / bps) : '';
               const speedMBs = (bps / (1024 * 1024)).toFixed(1);
+              const progressLbl = `☁️ Enviando direto p/ Nuvem B2: ${fmtMB(ev.loaded)} / ${fmtMB(ev.total)} (${speedMBs} MB/s${eta ? ` · falta ${eta}` : ''})`;
               if (dom.transcodePct) dom.transcodePct.textContent = `${pct}%`;
               if (dom.transcodeFill) dom.transcodeFill.style.width = `${pct}%`;
-              if (dom.transcodeLabel) {
-                dom.transcodeLabel.textContent = `☁️ Enviando direto p/ Nuvem B2: ${fmtMB(ev.loaded)} / ${fmtMB(ev.total)} (${speedMBs} MB/s${eta ? ` · falta ${eta}` : ''})`;
-              }
+              if (dom.transcodeLabel) dom.transcodeLabel.textContent = progressLbl;
+              setUploadState(true, { pct, label: progressLbl });
+            };
+
+            xhr.onabort = () => {
+              hideCancelBtn();
+              setUploadState(false);
             };
 
             xhr.onerror = () => {
+              if (!state.isUploading) return;
               // Automatic fallback via zero-disk Render pass-through if CORS blocked direct PUT
               uploadViaServerFallback();
             };
 
             xhr.onload = () => {
               if (xhr.status >= 200 && xhr.status < 300) {
-                if (dom.btnSubmit) dom.btnSubmit.disabled = false;
+                hideCancelBtn();
                 dom.videoUrl.value = pre.playUrl;
                 if (dom.transcodePct) dom.transcodePct.textContent = '100%';
                 if (dom.transcodeFill) dom.transcodeFill.style.width = '100%';
                 if (dom.transcodeLabel) dom.transcodeLabel.textContent = '✅ Salvo direto na Nuvem Permanente Backblaze B2 (100% Apenas Play)!';
                 dom.videoFileHint.innerHTML = `✅ Enviado direto para <strong>${pre.bucket}</strong> (${fmtMB(file.size)}) · 100% Apenas Play (Download bloqueado)!`;
+                setUploadState(false, { pct: 100, label: `✅ ${file.name} pronto para publicar!`, done: true });
                 refreshVideoServerInfo();
                 window.CineFluxToast?.('☁️ Vídeo salvo na sua Nuvem Backblaze B2 (100% Apenas Play)!');
               } else {
@@ -1888,7 +2052,13 @@ window.CineFluxStudio = (function () {
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         if (dom.confirmModal && !dom.confirmModal.hidden) closeConfirmModal();
-        else if (dom.modal && !dom.modal.hidden) closeModal();
+        else if (dom.modal && !dom.modal.hidden) {
+          if (state.isUploading) {
+            window.CineFluxToast?.(`⏳ Envio em andamento (${state.uploadPct}%) — use o "✕" para minimizar em segundo plano.`);
+          } else {
+            closeModal(false);
+          }
+        }
       }
     });
   }
