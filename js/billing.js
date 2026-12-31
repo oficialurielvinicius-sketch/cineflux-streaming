@@ -113,6 +113,7 @@ window.CineFluxBilling = (function () {
     dom.panelCode = document.getElementById('pay-panel-code');
 
     // PIX elements
+    dom.pixGrid = dom.panelPix ? dom.panelPix.querySelector('.pix-grid') : null;
     dom.pixQrImg = document.getElementById('pix-qr-img');
     dom.pixCanvas = document.getElementById('pix-qr-canvas');
     dom.pixCodeInput = document.getElementById('pix-copy-code');
@@ -467,6 +468,7 @@ window.CineFluxBilling = (function () {
     state.activePixMode = 'pending-mp';
     state.activeMpPaymentId = '';
     stopMpPolling();
+    if (dom.pixGrid) dom.pixGrid.classList.remove('pix-grid-no-qr');
 
     const amount = plan.price;
     if (dom.pixCodeInput) dom.pixCodeInput.value = 'Aguardando conexão do Mercado Pago (MP_ACCESS_TOKEN)...';
@@ -533,36 +535,45 @@ window.CineFluxBilling = (function () {
         state.activeCheckoutUrl = data.checkoutUrl;
         const isTv = document.body.classList.contains('is-smart-tv');
 
+        // Hide QR box on PC & Mobile so users NEVER scan a checkout URL with their bank's PIX scanner!
+        // On Smart TV ONLY, keep QR visible with unmistakable "USE A CÂMERA DO CELULAR" guidance.
+        if (dom.pixGrid) dom.pixGrid.classList.toggle('pix-grid-no-qr', !isTv);
+
         if (dom.pixCodeInput) dom.pixCodeInput.value = data.checkoutUrl;
         if (dom.pixAmountLabel) dom.pixAmountLabel.textContent = `${formatBRL(data.amount)} · ${data.plan.name}`;
         if (dom.pixRecipientLabel) {
-          dom.pixRecipientLabel.textContent = 'Pagamento processado via Cakto Pay · PIX (qualquer banco) ou Cartão';
+          dom.pixRecipientLabel.textContent = '🔒 Pagamento Seguro via Cakto Pay · PIX (qualquer banco) ou Cartão';
         }
         if (dom.pixLiveStatus && dom.pixLiveStatusText) {
           dom.pixLiveStatus.classList.remove('status-warn');
-          dom.pixLiveStatusText.textContent = 'Aguardando pagamento — liberação automática em segundos após aprovar!';
+          dom.pixLiveStatusText.textContent = 'Liberação automática em segundos assim que o PIX aprovar!';
         }
         if (dom.pixStepsText) {
           dom.pixStepsText.innerHTML = isTv
-            ? '📱 <strong>Na Smart TV:</strong> aponte a câmera do celular para o QR Code ao lado para pagar via <strong>PIX (Cakto Pay)</strong>. Assim que aprovar, a TV libera sozinha na hora!'
-            : 'Clique no botão abaixo para abrir o pagamento <strong>PIX seguro (Cakto Pay)</strong> ou escaneie o QR Code com o celular. Assim que o PIX aprovar, seu acesso libera <strong>automaticamente</strong> no PC, Celular e Smart TV!';
+            ? '📷 <strong>NA SMART TV:</strong> aponte a <strong>CÂMERA NORMAL do celular</strong> (não o app do banco!) para o QR Code ao lado para abrir o checkout da <strong>Cakto Pay</strong> no celular. Lá você gera o PIX oficial e paga no banco — assim que aprovar, a TV libera sozinha!'
+            : 'Clique no botão abaixo para abrir o checkout oficial da <strong>Cakto Pay</strong> e gerar seu <strong>QR Code PIX</strong> (lido por Nubank, Itaú, Bradesco, Caixa, Inter, Santander, Mercado Pago...). Assim que o PIX aprovar, o CINEFLUX libera <strong>automaticamente</strong> no PC, Celular e Smart TV!';
         }
         if (dom.btnCheckPix) {
           dom.btnCheckPix.textContent = isTv
             ? '🔄 Já paguei no celular — Verificar agora'
-            : `⚡ Pagar ${formatBRL(data.amount)} via PIX (Cakto Pay)`;
+            : `⚡ Gerar PIX Agora — ${formatBRL(data.amount)} (Cakto Pay)`;
           dom.btnCheckPix.disabled = false;
         }
-        if (dom.pixTimerLabel) dom.pixTimerLabel.textContent = '🔒 Checkout Cakto Pay';
+        if (dom.btnCopyPix) dom.btnCopyPix.textContent = '📋 Copiar Link';
+        if (dom.pixTimerLabel) dom.pixTimerLabel.textContent = '📷 Use a CÂMERA do celular (não o app do banco)';
 
-        const qrImgUrl = `https://api.qrserver.com/v1/create-qr-code/?size=210x210&margin=6&data=${encodeURIComponent(data.checkoutUrl)}`;
-        showQrImageOrCanvas(qrImgUrl, data.checkoutUrl);
+        if (isTv) {
+          const qrImgUrl = `https://api.qrserver.com/v1/create-qr-code/?size=210x210&margin=6&data=${encodeURIComponent(data.checkoutUrl)}`;
+          showQrImageOrCanvas(qrImgUrl, data.checkoutUrl);
+        }
         startCaktoStatusPolling(user.cpfHash);
         return;
       }
 
       // MODE 2: Direct QR PIX (AbacatePay v2 / Mercado Pago)
       if (resp.ok && data && data.ok && (data.mode === 'mercadopago' || data.mode === 'abacatepay') && data.qrCode) {
+        if (dom.pixGrid) dom.pixGrid.classList.remove('pix-grid-no-qr');
+        if (dom.btnCopyPix) dom.btnCopyPix.textContent = '📋 Copiar';
         state.activePixMode = 'mercadopago';
         state.activeMpPaymentId = data.paymentId;
         const providerName = data.providerLabel || (data.mode === 'abacatepay' ? 'AbacatePay' : 'Mercado Pago');
@@ -936,9 +947,11 @@ window.CineFluxBilling = (function () {
       });
       dom.btnCopyPix.textContent = '✓ Copiado!';
       window.CineFluxToast?.(state.activePixMode === 'cakto'
-        ? 'Link de pagamento PIX (Cakto Pay) copiado!'
+        ? 'Link do checkout Cakto Pay copiado!'
         : 'Código PIX Copia e Cola copiado! Abra o app do seu banco.');
-      setTimeout(() => { dom.btnCopyPix.textContent = '📋 Copiar'; }, 2200);
+      setTimeout(() => {
+        dom.btnCopyPix.textContent = state.activePixMode === 'cakto' ? '📋 Copiar Link' : '📋 Copiar';
+      }, 2200);
     });
 
     // Open Cakto Pay checkout OR check MP/Abacate PIX live
@@ -952,9 +965,13 @@ window.CineFluxBilling = (function () {
           if (user && user.cpfHash) await pollCaktoUnlockOnce(user.cpfHash, true);
           dom.btnCheckPix.disabled = false;
           dom.btnCheckPix.textContent = '🔄 Já paguei no celular — Verificar agora';
+        } else if (window.CineFluxNative) {
+          // Inside native Android APK WebView, navigate cleanly so checkout never gets blocked by WebView popup settings!
+          window.location.href = state.activeCheckoutUrl;
         } else {
-          window.open(state.activeCheckoutUrl, '_blank', 'noopener');
-          window.CineFluxToast?.('⚡ Checkout PIX aberto! Assim que aprovar, volte aqui que o acesso já estará liberado.');
+          const opened = window.open(state.activeCheckoutUrl, '_blank', 'noopener');
+          if (!opened) window.location.href = state.activeCheckoutUrl;
+          window.CineFluxToast?.('⚡ Checkout Cakto Pay aberto! Clique em "Gerar PIX" lá — assim que pagar, o CINEFLUX libera sozinho.');
         }
       } else if (state.activePixMode === 'mercadopago' && state.activeMpPaymentId) {
         dom.btnCheckPix.disabled = true;

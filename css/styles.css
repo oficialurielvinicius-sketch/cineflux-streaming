@@ -3861,6 +3861,12 @@ body.is-smart-tv .player-subtitle-box.sub-lg { font-size: 20px; }
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid var(--border-subtle);
 }
+.pix-grid.pix-grid-no-qr {
+  grid-template-columns: 1fr;
+}
+.pix-grid.pix-grid-no-qr .pix-qr-box {
+  display: none !important;
+}
 
 .pix-qr-box {
   display: flex;
