@@ -119,7 +119,6 @@ window.CineFluxBilling = (function () {
     dom.pixStepsText = document.getElementById('pix-steps-text');
     dom.btnCopyPix = document.getElementById('btn-copy-pix');
     dom.btnCheckPix = document.getElementById('btn-check-pix');
-    dom.btnPixWhatsapp = document.getElementById('btn-pix-whatsapp');
 
     // Recharge Code elements
     dom.formRedeemCode = document.getElementById('form-redeem-code');
@@ -456,47 +455,29 @@ window.CineFluxBilling = (function () {
   }
 
   function renderDirectPixFallback(plan) {
-    state.activePixMode = 'direct-pix';
+    state.activePixMode = 'pending-mp';
     state.activeMpPaymentId = '';
     stopMpPolling();
 
     const amount = plan.price;
-    const pixCode = buildPixPayload(amount);
-    if (dom.pixCodeInput) dom.pixCodeInput.value = pixCode;
+    if (dom.pixCodeInput) dom.pixCodeInput.value = 'Aguardando conexão do Mercado Pago (MP_ACCESS_TOKEN)...';
     if (dom.pixAmountLabel) dom.pixAmountLabel.textContent = `${formatBRL(amount)} · ${plan.name}`;
     if (dom.pixRecipientLabel) {
-      dom.pixRecipientLabel.textContent = state.merchantPixKey
-        ? `Recebedor: ${state.merchantName} · Chave: ${state.merchantPixKey}`
-        : 'Pague com PIX de qualquer banco (Nubank, Itaú, Bradesco, Caixa, Inter, Mercado Pago...)';
+      dom.pixRecipientLabel.textContent = 'Pague de qualquer banco · Liberação 100% automática via Mercado Pago';
     }
     if (dom.pixLiveStatus && dom.pixLiveStatusText) {
       dom.pixLiveStatus.classList.add('status-warn');
-      dom.pixLiveStatusText.textContent = 'PIX Direto · Envie o comprovante para receber seu Código de Recarga (ou conecte o Mercado Pago para aprovação em 3s)';
+      dom.pixLiveStatusText.textContent = 'Falta conectar o Token do Mercado Pago no Render para gerar o PIX automático';
     }
     if (dom.pixStepsText) {
-      dom.pixStepsText.innerHTML = 'Pague usando <strong>qualquer banco</strong> pelo QR Code ou Copia e Cola acima. Depois, insira seu <strong>Código de Recarga (CF-...)</strong> na aba ao lado para liberar na hora!';
+      dom.pixStepsText.innerHTML = 'Assim que a conta <strong>Mercado Pago</strong> estiver conectada no servidor, o QR Code oficial aparecerá aqui e o acesso será liberado <strong>automaticamente em ~3 segundos</strong> após o pagamento — sem precisar enviar comprovante.';
     }
     if (dom.btnCheckPix) {
-      dom.btnCheckPix.textContent = '🎟️ Inserir Código de Recarga';
+      dom.btnCheckPix.textContent = '🔄 Recarregar PIX Automático';
       dom.btnCheckPix.disabled = false;
     }
 
-    const waDigits = (state.supportWhatsapp || '').replace(/\D/g, '');
-    if (dom.btnPixWhatsapp) {
-      if (waDigits.length >= 10) {
-        const user = window.CineFluxAuth?.getCurrentUser?.();
-        const msg = `Olá! Acabei de fazer o PIX de ${formatBRL(amount)} pelo plano CINEFLUX ${plan.name} (CPF ${user?.cpfMasked || ''}). Segue o comprovante para receber meu Código de Recarga!`;
-        dom.btnPixWhatsapp.href = `https://wa.me/${waDigits.startsWith('55') ? waDigits : '55' + waDigits}?text=${encodeURIComponent(msg)}`;
-        dom.btnPixWhatsapp.hidden = false;
-      } else {
-        dom.btnPixWhatsapp.hidden = true;
-      }
-    }
-
-    const qrImgUrl = state.merchantPixKey
-      ? `https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=6&data=${encodeURIComponent(pixCode)}`
-      : '';
-    showQrImageOrCanvas(qrImgUrl, pixCode);
+    showQrImageOrCanvas('', `CINEFLUX:${plan.id}:${amount.toFixed(2)}`);
     startPixCountdown(1800);
   }
 
@@ -514,7 +495,6 @@ window.CineFluxBilling = (function () {
       dom.pixLiveStatusText.textContent = 'Gerando QR Code PIX...';
     }
     if (dom.pixCodeInput) dom.pixCodeInput.value = 'Gerando código PIX...';
-    if (dom.btnPixWhatsapp) dom.btnPixWhatsapp.hidden = true;
 
     if (!isServerOnline() || !user || !user.cpfHash) {
       renderDirectPixFallback(plan);
@@ -556,7 +536,6 @@ window.CineFluxBilling = (function () {
           dom.btnCheckPix.textContent = '🔄 Já paguei — Verificar agora';
           dom.btnCheckPix.disabled = false;
         }
-        if (dom.btnPixWhatsapp) dom.btnPixWhatsapp.hidden = true;
 
         const base64Src = data.qrCodeBase64
           ? `data:image/png;base64,${data.qrCodeBase64}`
@@ -874,7 +853,7 @@ window.CineFluxBilling = (function () {
       setTimeout(() => { dom.btnCopyPix.textContent = '📋 Copiar'; }, 2200);
     });
 
-    // Check MP PIX payment live OR jump to Recharge Code tab when in direct-pix fallback
+    // Check MP PIX payment live OR retry creating automatic PIX charge
     dom.btnCheckPix?.addEventListener('click', async () => {
       if (state.activePixMode === 'mercadopago' && state.activeMpPaymentId) {
         dom.btnCheckPix.disabled = true;
@@ -885,7 +864,7 @@ window.CineFluxBilling = (function () {
           dom.btnCheckPix.textContent = '🔄 Já paguei — Verificar agora';
         }
       } else {
-        setPayMethod('code');
+        requestPixChargeForSelectedPlan();
       }
     });
 

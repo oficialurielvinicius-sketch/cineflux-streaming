@@ -719,8 +719,8 @@ window.CineFluxAdmin = (function () {
       </div>
 
       <div class="settings-card" style="margin-bottom:16px;">
-        <h3>💰 Valores dos 4 Planos Pré-Pagos (Após 7 Dias Grátis por CPF)</h3>
-        <p class="settings-hint">Os clientes podem pagar com PIX de <strong>qualquer banco</strong> (Nubank, Itaú, Bradesco, Caixa, Inter, Mercado Pago...). Editar aqui atualiza o site, o App Celular, a Smart TV e o valor cobrado no Mercado Pago na hora:</p>
+        <h3>💰 Valores dos 4 Planos Pré-Pagos (PIX Automático — Liberação na Hora)</h3>
+        <p class="settings-hint">Os clientes pagam com PIX de <strong>qualquer banco</strong> (Nubank, Itaú, Bradesco, Caixa, Inter, Mercado Pago...), o dinheiro cai na sua conta <strong>Mercado Pago</strong> e a plataforma libera PC, Celular e Smart TV <strong>automaticamente</strong> assim que o PIX aprova — sem WhatsApp e sem intervenção manual:</p>
         <div class="studio-grid-4" style="margin-top:10px;">
           <div class="form-field">
             <label for="adm-price-30d">1 Mês · 30 Dias (R$)</label>
@@ -739,22 +739,8 @@ window.CineFluxAdmin = (function () {
             <input id="adm-price-365d" type="number" step="0.10" min="1" class="text-input" value="${Number(prices['365d'] || 95.00).toFixed(2)}">
           </div>
         </div>
-        <div class="studio-grid-2" style="margin-top:8px;">
-          <div class="form-field">
-            <label for="adm-support-whats">WhatsApp de Suporte / Comprovantes (opcional)</label>
-            <input id="adm-support-whats" type="tel" class="text-input" value="${escapeHtml(pricing.supportWhatsapp || '')}" placeholder="Ex: (11) 99999-9999">
-          </div>
-          <div class="form-field">
-            <label for="adm-pix-key">Chave PIX Direta (backup se Mercado Pago não conectado)</label>
-            <input id="adm-pix-key" type="text" class="text-input" value="${escapeHtml(pricing.merchantPixKey || '')}" placeholder="Chave aleatória, e-mail ou telefone">
-          </div>
-        </div>
-        <div class="form-field" style="margin-top:8px;">
-          <label for="adm-pix-name">Nome exibido no recebedor PIX</label>
-          <input id="adm-pix-name" type="text" class="text-input" value="${escapeHtml(pricing.merchantName || 'CINEFLUX STREAMING')}">
-        </div>
         <div class="tmdb-actions-row">
-          <button id="btn-adm-save-prepaid" class="btn btn-primary btn-sm" type="button">💾 Salvar Planos &amp; Dados PIX</button>
+          <button id="btn-adm-save-prepaid" class="btn btn-primary btn-sm" type="button">💾 Salvar Valores dos 4 Planos</button>
           <button class="btn btn-glass btn-sm" data-adm-action="sim-expire" type="button">⏩ Testar Tela de Pagamento</button>
           <button class="btn btn-ghost-sm" data-adm-action="sim-reset" type="button">🔄 Resetar Trial (7 Dias)</button>
           <button class="btn btn-ghost-sm" data-adm-action="grant-7d" type="button">🎁 +7 Dias Grátis</button>
@@ -763,10 +749,10 @@ window.CineFluxAdmin = (function () {
 
       <div class="settings-card" style="margin-bottom:16px;">
         <div class="settings-card-head">
-          <h3>🎟️ Gerador de Códigos de Recarga (Estilo YouCine)</h3>
+          <h3>🎟️ Gerador de Códigos de Recarga (Opcional · Cortesia / Revenda)</h3>
           <span class="tech-badge tech-dub">USO ÚNICO · LIBERA NA HORA</span>
         </div>
-        <p class="settings-hint">Gere códigos pré-pagos para vender no WhatsApp ou para revendedores. Quando o cliente digitar o código no site, celular ou Smart TV, o VIP ativa imediatamente e o código é queimado.</p>
+        <p class="settings-hint">Opcional: gere códigos pré-pagos de uso único caso queira dar cortesias ou vender pacotes para revendedores. O pagamento principal do site é 100% automático pelo PIX Mercado Pago.</p>
         <div class="studio-grid-4" style="margin-top:10px;">
           <div class="form-field" style="grid-column: span 2;">
             <label for="adm-rc-plan">Plano do Código</label>
@@ -845,18 +831,9 @@ window.CineFluxAdmin = (function () {
         '180d': parseVal('adm-price-180d', 53.00),
         '365d': parseVal('adm-price-365d', 95.00)
       };
-      const supportWhatsapp = (document.getElementById('adm-support-whats')?.value || '').trim();
-      const merchantPixKey = (document.getElementById('adm-pix-key')?.value || '').trim();
-      const merchantName = (document.getElementById('adm-pix-name')?.value || 'CINEFLUX STREAMING').trim();
-
-      window.CineFluxBilling?.setPrepaidPricing({
-        planPrices,
-        supportWhatsapp,
-        merchantPixKey,
-        merchantName
-      });
+      window.CineFluxBilling?.setPrepaidPricing({ planPrices });
       recordAudit(`Atualizou planos pré-pagos: 30d R$${planPrices['30d']} / 90d R$${planPrices['90d']} / 6m R$${planPrices['180d']} / 1a R$${planPrices['365d']}`);
-      window.CineFluxToast?.('✅ Os 4 planos pré-pagos e dados PIX foram salvos em toda a plataforma!');
+      window.CineFluxToast?.('✅ Os 4 planos pré-pagos foram salvos em toda a plataforma!');
       renderFinanceTab(readPlatformSnapshot());
     });
 
@@ -895,7 +872,6 @@ window.CineFluxAdmin = (function () {
               </div>
               <div class="manage-actions">
                 ${isActive ? `<button class="btn btn-glass btn-sm" data-rc-copy="${escapeHtml(c.code)}" type="button">📋 Copiar</button>` : ''}
-                ${isActive ? `<a class="btn btn-primary btn-sm" href="https://wa.me/?text=${encodeURIComponent(waText)}" target="_blank" rel="noopener">💬 Whats</a>` : ''}
                 ${isActive ? `<button class="btn btn-ghost-sm manage-del-btn" data-rc-del="${escapeHtml(c.code)}" type="button">🗑</button>` : ''}
               </div>
             </div>
