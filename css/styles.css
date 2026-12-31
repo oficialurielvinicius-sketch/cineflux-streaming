@@ -3864,7 +3864,8 @@ body.is-smart-tv .player-subtitle-box.sub-lg { font-size: 20px; }
 .pix-grid.pix-grid-no-qr {
   grid-template-columns: 1fr;
 }
-.pix-grid.pix-grid-no-qr .pix-qr-box {
+.pix-grid.pix-grid-no-qr .pix-qr-box,
+.pix-grid.pix-grid-cakto .pix-copy-row {
   display: none !important;
 }
 

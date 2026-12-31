@@ -468,7 +468,7 @@ window.CineFluxBilling = (function () {
     state.activePixMode = 'pending-mp';
     state.activeMpPaymentId = '';
     stopMpPolling();
-    if (dom.pixGrid) dom.pixGrid.classList.remove('pix-grid-no-qr');
+    if (dom.pixGrid) dom.pixGrid.classList.remove('pix-grid-no-qr', 'pix-grid-cakto');
 
     const amount = plan.price;
     if (dom.pixCodeInput) dom.pixCodeInput.value = 'Aguardando conexão do Mercado Pago (MP_ACCESS_TOKEN)...';
@@ -535,9 +535,12 @@ window.CineFluxBilling = (function () {
         state.activeCheckoutUrl = data.checkoutUrl;
         const isTv = document.body.classList.contains('is-smart-tv');
 
-        // Hide QR box on PC & Mobile so users NEVER scan a checkout URL with their bank's PIX scanner!
+        // Hide QR box (on PC/Mobile) AND fake copy-code input box in Cakto mode so users NEVER paste a URL into bank PIX Copia e Cola!
         // On Smart TV ONLY, keep QR visible with unmistakable "USE A CÂMERA DO CELULAR" guidance.
-        if (dom.pixGrid) dom.pixGrid.classList.toggle('pix-grid-no-qr', !isTv);
+        if (dom.pixGrid) {
+          dom.pixGrid.classList.add('pix-grid-cakto');
+          dom.pixGrid.classList.toggle('pix-grid-no-qr', !isTv);
+        }
 
         if (dom.pixCodeInput) dom.pixCodeInput.value = data.checkoutUrl;
         if (dom.pixAmountLabel) dom.pixAmountLabel.textContent = `${formatBRL(data.amount)} · ${data.plan.name}`;
@@ -572,7 +575,7 @@ window.CineFluxBilling = (function () {
 
       // MODE 2: Direct QR PIX (AbacatePay v2 / Mercado Pago)
       if (resp.ok && data && data.ok && (data.mode === 'mercadopago' || data.mode === 'abacatepay') && data.qrCode) {
-        if (dom.pixGrid) dom.pixGrid.classList.remove('pix-grid-no-qr');
+        if (dom.pixGrid) dom.pixGrid.classList.remove('pix-grid-no-qr', 'pix-grid-cakto');
         if (dom.btnCopyPix) dom.btnCopyPix.textContent = '📋 Copiar';
         state.activePixMode = 'mercadopago';
         state.activeMpPaymentId = data.paymentId;
