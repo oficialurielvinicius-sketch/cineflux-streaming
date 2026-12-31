@@ -1125,7 +1125,8 @@ input:-webkit-autofill:focus {
 .navbar-left, .navbar-right {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
+  min-width: 0;
 }
 
 .main-nav {
@@ -1233,6 +1234,8 @@ input:-webkit-autofill:focus {
   border-radius: 99px;
   background: rgba(255, 255, 255, 0.07);
   border: 1px solid rgba(255, 255, 255, 0.12);
+  flex-shrink: 0;
+  white-space: nowrap;
   transition: background var(--transition-fast), border-color var(--transition-fast);
 }
 .profile-chip:hover {
@@ -1243,6 +1246,7 @@ input:-webkit-autofill:focus {
 .profile-chip-avatar {
   width: 30px;
   height: 30px;
+  flex-shrink: 0;
   border-radius: 50%;
   display: inline-flex;
   align-items: center;
@@ -1257,6 +1261,10 @@ input:-webkit-autofill:focus {
 .profile-chip-name {
   font-size: 0.84rem;
   font-weight: 600;
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Dropdown Popovers */
@@ -6092,18 +6100,73 @@ body.is-smart-tv .player-subtitle-box.sub-lg { font-size: 20px; }
    RESPONSIVE BREAKPOINTS
    ========================================================================== */
 
-@media (max-width: 1420px) {
+@media (max-width: 1440px) {
+  .navbar {
+    padding-inline: clamp(14px, 2vw, 28px);
+    gap: 10px;
+  }
+  .navbar-left, .navbar-right {
+    gap: 8px;
+  }
+  .main-nav {
+    margin-left: 10px;
+    gap: 2px;
+  }
+  .nav-link {
+    padding: 7px 8px;
+    font-size: 0.82rem;
+  }
   .search-pill-text, .search-kbd {
     display: none;
   }
   .search-pill {
+    padding: 0 10px;
+    height: 36px;
+  }
+  .billing-nav-pill {
+    padding: 0 10px;
+    font-size: 0.76rem;
+    height: 34px;
+    white-space: nowrap;
+  }
+  #btn-nav-add-media {
     padding: 0 11px;
+    font-size: 0.78rem;
+    height: 34px;
+    white-space: nowrap;
+  }
+  .navbar-right .icon-btn {
+    width: 35px;
+    height: 35px;
+  }
+  .profile-chip {
+    padding: 3px 9px 3px 3px;
+    gap: 6px;
+  }
+  .profile-chip-avatar {
+    width: 28px;
+    height: 28px;
+    font-size: 0.8rem;
+  }
+  .profile-chip-name {
+    max-width: 78px;
+    font-size: 0.8rem;
   }
 }
 
 @media (max-width: 1120px) {
   .hubs-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .profile-chip-name {
+    display: none;
+  }
+  .nav-link {
+    padding: 6px 6px;
+    font-size: 0.77rem;
+  }
+  .brand-name {
+    font-size: 1.02rem;
   }
 }
 
